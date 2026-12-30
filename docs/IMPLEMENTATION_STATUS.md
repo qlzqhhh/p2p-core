@@ -46,7 +46,7 @@ CC=gcc sh tests/acceptance.sh standard
 
 ## 已测到哪里
 
-- 本地 Linux 上，[tests/acceptance.sh](../tests/acceptance.sh) 的 GCC、Clang 各跑 `tiny`、`standard`、`full`、`trimmed`，**8/8 通过**。前三组执行 verify；裁剪组连续切换开关，核对预期 PASS/SKIP 和恢复。[远端工作流](../.github/workflows/acceptance.yml)是配置，未确认远端运行结果。
+- 本地 Linux 上，[tests/acceptance.sh](../tests/acceptance.sh) 的 GCC、Clang 各跑 `tiny`、`standard`、`full`、`trimmed`，**8/8 通过**。前三组执行 verify；裁剪组连续切换开关，核对预期 PASS/SKIP 和恢复。[提交 `b6766d05f7cd4853550f9ab0f09d76fe26000cc2`](https://github.com/qlzqhhh/p2p-core/commit/b6766d05f7cd4853550f9ab0f09d76fe26000cc2) 的 [GitHub Actions 运行 `52810195768`](https://github.com/qlzqhhh/p2p-core/actions/runs/52810195768) 已在远端验证同一矩阵，**8/8 通过**。
 - [11 个目标](../tests/verify.sh)仅以 `-ffreestanding -fsyntax-only` 检查 Packet 布局和元数据翻译单元，再比对[历史输出](../tests/results.txt)。不是 11 套库的编译链接、模拟器或实机收发。
 - [05b 同次对照](packet_pool_benchmark.md)：Linux x86_64、GCC 11.4、`-O2`，99.9% DATA 占用时扫描/FIFO 中位数为 450.56/13.49 ns 每次获取归还；空池为 11.70/13.45 ns。只测连续占用前缀，不读写包体。
 - [B0–B6 同次对照](layer_benchmark.md)：Linux x86_64、GCC 11.4、`-O2`，单线程 IPv4 回环、一个在途包，64–1200 字节，126 轮核验 378 万包。1200 字节时 B5/B6 接收中位数 453234/446917 PPS。B6 仅在 B5 上增加 TX 计划检查与扣减，绑定和补充不计时。不是饱和、跨机、安全会话或真实中转测量；基准不是 CI 阈值。
