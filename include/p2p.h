@@ -88,15 +88,26 @@ typedef struct {
  uint32_t queued_bytes, reserved;
 } p2p_stats_v1;
 
-/* Metadata and state queries are declarations only; implementations are later stages. */
-P2P_API p2p_rc P2P_CALL p2p_state(p2p_t *ctx, uint32_t *state);
-P2P_API p2p_rc P2P_CALL p2p_session_state(p2p_t *ctx, p2p_sid session, uint32_t *state);
-
-
 /* Pass P2P_ABI_V1 as the caller's requirement, not the runtime value. */
 P2P_API uint32_t P2P_CALL p2p_abi_version(void);
 /* Static diagnostic string; never NULL. Branch on the code, not the text. */
 P2P_API const char * P2P_CALL p2p_strerror(p2p_rc code);
+
+/* Single owner thread. Create returns NEW or clears *out on failure.
+ * Start requests startup once. Stop cancels startup or stops a running
+ * instance; repeated stop is OK. State only observes, never drives progress.
+ * Destroy accepts NULL or a live instance in any state, invalidating it. */
+P2P_API p2p_rc P2P_CALL p2p_create(uint32_t abi, p2p_t **out);
+P2P_API p2p_rc P2P_CALL p2p_state(p2p_t *ctx, uint32_t *state);
+P2P_API p2p_rc P2P_CALL p2p_start(p2p_t *ctx);
+P2P_API p2p_rc P2P_CALL p2p_stop(p2p_t *ctx);
+/* Poll from STARTING until STOPPED. Zero never waits; -1 waits indefinitely
+ * subject to internal deadlines. A normal timeout returns OK. */
+P2P_API p2p_rc P2P_CALL p2p_poll(p2p_t *ctx, int32_t timeout_ms);
+/* FIFO copy. *bytes is capacity on entry (zero for NULL payload). AGAIN
+ * means empty. SHORT_BUFFER returns header and size without consuming. */
+P2P_API p2p_rc P2P_CALL p2p_next_event_v1(p2p_t *ctx, p2p_event_v1 *out, void *payload, uint32_t *bytes);
+P2P_API void P2P_CALL p2p_destroy(p2p_t *ctx);
 
 #ifdef __cplusplus
 }

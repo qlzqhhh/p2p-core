@@ -29,18 +29,25 @@ MODULE_SOURCES := $(filter-out net/timer.c,$(MODULE_SOURCES))
 endif
 MODULE_OBJECTS := $(patsubst %.c,work/build/%.o,$(MODULE_SOURCES))
 
-.PHONY: all check test verify clean modules install FORCE
+.PHONY: all check test bench verify clean modules install FORCE
 all: work/build/packet_layout.o work/build/libp2p-core.a
+
+-include $(MODULE_OBJECTS:.o=.d) work/build/packet_layout.d
 
 work/build work/tmp work/results work/results/phase03:
 	mkdir -p $@
 
 work/build/packet_layout.o: tests/packet_layout.c Makefile | work/build work/tmp
-	$(CC) $(CPPFLAGS) $(CFLAGS) -std=c99 -Wall -Wextra -Werror -pedantic -c $< -o $@
+	$(CC) $(CPPFLAGS) $(CFLAGS) -std=c99 -Wall -Wextra -Werror -pedantic -MMD -MP -c $< -o $@
 
-work/build/%.o: %.c include/p2p.h Makefile | work/build work/tmp
+# Only this translation unit varies with the optional wait backend.
+# Recompile on every invocation, including transitions back to a prior profile.
+work/build/core/engine_poll.o: FORCE
+work/build/core/engine_poll.o work/build/test_engine_poll: private LOOP_FLAGS := -DP2P_ENGINE_WAIT=$(if $(TIMER_ENABLED),1,0)
+
+work/build/%.o: %.c Makefile | work/build work/tmp
 	@mkdir -p $(dir $@)
-	$(CC) -Iinclude $(CPPFLAGS) $(CFLAGS) -std=c99 -Wall -Wextra -Werror -pedantic -c $< -o $@
+	$(CC) -Iinclude $(LOOP_FLAGS) $(CPPFLAGS) $(CFLAGS) -std=c99 -Wall -Wextra -Werror -pedantic -MMD -MP -c $< -o $@
 
 # Removing a prerequisite does not invalidate an archive; ar also retains old members.
 work/build/libp2p-core.a: FORCE $(MODULE_OBJECTS) | work/build
@@ -69,7 +76,6 @@ work/build/test_packet_pool_phase33: tests/packet_pool_phase33.c buffer/packet_r
 
 check test: work/build/test_packet_ref
 check test: work/build/test_packet_ref_boundaries
-work/build/buffer/packet_ref.o: buffer/packet_ref_internal.h buffer/packet_view_internal.h
 work/build/test_packet_checkout: tests/packet_checkout.c buffer/packet_ref_internal.h buffer/packet_view_internal.h work/build/libp2p-core.a
 	$(CC) -Iinclude -Ibuffer $(CPPFLAGS) $(CFLAGS) -std=c99 -Wall -Wextra -Werror -pedantic $< work/build/libp2p-core.a $(LDFLAGS) -o $@
 
@@ -79,7 +85,13 @@ ifneq ($(filter core,$(SELECTED_MODULES)),)
 work/build/test_metadata: tests/metadata.c internal/abi.h work/build/libp2p-core.a
 	$(CC) -Iinclude -Iinternal $(CPPFLAGS) $(CFLAGS) -std=c99 -Wall -Wextra -Werror -pedantic $< work/build/libp2p-core.a $(LDFLAGS) -o $@
 
-check test: work/build/test_metadata
+work/build/test_engine: tests/engine.c internal/engine.h work/build/libp2p-core.a
+	$(CC) -Iinclude -Iinternal $(CPPFLAGS) $(CFLAGS) -std=c99 -Wall -Wextra -Werror -pedantic $< work/build/libp2p-core.a $(LDFLAGS) -Wl,--wrap=calloc,--wrap=free -o $@
+
+work/build/test_engine_poll: tests/engine_poll.c internal/engine.h work/build/libp2p-core.a
+	$(CC) -Iinclude -Iinternal $(LOOP_FLAGS) $(CPPFLAGS) $(CFLAGS) -std=c99 -Wall -Wextra -Werror -pedantic $< work/build/libp2p-core.a $(LDFLAGS) -Wl,--wrap=calloc,--wrap=free -o $@
+
+check test: work/build/test_metadata work/build/test_engine work/build/test_engine_poll
 endif
 ifneq ($(filter pal/poller,$(SELECTED_MODULES)),)
 work/build/test_reactor_phase41: tests/reactor_phase41.c internal/pal.h work/build/libp2p-core.a
@@ -94,70 +106,178 @@ work/build/test_udp: tests/udp.c internal/pal.h pal/types.h work/build/libp2p-co
 check test: work/build/test_udp
 endif
 ifneq ($(TIMER_ENABLED),)
-work/build/net/timer.o: internal/timer.h internal/pal.h pal/types.h
 work/build/test_timer_phase42: tests/timer_phase42.c internal/timer.h work/build/libp2p-core.a
 	$(CC) -Iinclude -Iinternal $(CPPFLAGS) $(CFLAGS) -std=c99 -Wall -Wextra -Werror -pedantic $< work/build/libp2p-core.a $(LDFLAGS) -o $@
 check test: work/build/test_timer_phase42
 endif
 ifneq ($(TIMER_ENABLED),)
-work/build/test_reliability_phase43: tests/reliability_phase43.c internal/timer.h work/build/libp2p-core.a
+work/build/test_reactor_timer_phase43: tests/reactor_timer_phase43.c internal/timer.h work/build/libp2p-core.a
 	$(CC) -Iinclude -Iinternal $(CPPFLAGS) $(CFLAGS) -std=c99 -Wall -Wextra -Werror -pedantic $< work/build/libp2p-core.a $(LDFLAGS) -o $@
-check test: work/build/test_reliability_phase43
+check test: work/build/test_reactor_timer_phase43
 endif
-METRICS_DIR := work/phase52-udp
-ENABLE_udp_metrics ?= 1
-ENABLE_udp_baseline ?= 1
+LOOPBACK_ENABLED := $(and $(TIMER_ENABLED),$(filter core,$(SELECTED_MODULES)),$(filter buffer,$(SELECTED_MODULES)),$(filter pal/socket,$(SELECTED_MODULES)))
+ifneq ($(LOOPBACK_ENABLED),)
+work/build/test_engine_loopback: tests/engine_loopback.c tests/loopback_fixture.c tests/loopback_fixture.h work/build/libp2p-core.a
+	$(CC) -Iinclude -Iinternal -Ibuffer $(CPPFLAGS) $(CFLAGS) -std=c99 -Wall -Wextra -Werror -pedantic $(filter %.c,$^) work/build/libp2p-core.a $(LDFLAGS) -o $@
+check test: work/build/test_engine_loopback
+endif
+RDV_ENABLED := $(and $(LOOPBACK_ENABLED),$(filter rdv,$(SELECTED_MODULES)))
+ifneq ($(RDV_ENABLED),)
+work/build/test_rdv_loopback: tests/rdv_loopback.c tests/loopback_fixture.c tests/loopback_fixture.h work/build/libp2p-core.a
+	$(CC) -Iinclude -Iinternal -Ibuffer $(CPPFLAGS) $(CFLAGS) -std=c99 -Wall -Wextra -Werror -pedantic $(filter %.c,$^) work/build/libp2p-core.a $(LDFLAGS) -o $@
+check test: work/build/test_rdv_loopback
+endif
 UDP_DIR := work/phase51-udp
-ifeq ($(ENABLE_udp_baseline),1)
-ifneq ($(filter pal/socket,$(SELECTED_MODULES)),)
-.PHONY: udp-baseline check-udp-baseline
+METRICS_DIR := work/phase52-udp
+REPORT_DIR := work/phase53-udp
+ENABLE_udp_baseline ?= 1
+ENABLE_udp_metrics ?= 1
+ENABLE_udp_report ?= 1
+BASELINE_ENABLED := $(and $(filter pal/socket,$(SELECTED_MODULES)),$(filter 1,$(ENABLE_udp_baseline)))
+METRICS_ENABLED := $(and $(BASELINE_ENABLED),$(filter 1,$(ENABLE_udp_metrics)))
+REPORT_ENABLED := $(and $(METRICS_ENABLED),$(filter 1,$(ENABLE_udp_report)))
+
+.PHONY: udp-baseline udp-metrics udp-report check-udp-baseline check-udp-metrics check-udp-report
+bench: check-udp-baseline check-udp-metrics check-udp-report
+udp-metrics: check-udp-metrics
+udp-report: check-udp-report
+
+# Publish a report only after the benchmark exits successfully.
+define run_bench
+	@rm -f $(1)/report.txt $(1)/report.tmp
+	TMPDIR=$(abspath $(1)) $(2) > $(1)/report.tmp
+	mv $(1)/report.tmp $(1)/report.txt
+endef
+
+define skip_bench
+	@mkdir -p $(1)
+	@rm -f $(1)/report.tmp $(1)/$(2)
+	@printf '%s\n' 'SKIP $(2): disabled or missing dependency' | tee $(1)/report.txt
+endef
+
+# Opt-in only: one optimization level across the harness and all measured paths.
+LAYER_DIR := work/phase09-layers
+PLAN_ENABLED := $(and $(LOOPBACK_ENABLED),$(filter path,$(SELECTED_MODULES)))
+ifneq ($(PLAN_ENABLED),)
+LAYER_PLAN_SRC := path/session_model.c
+LAYER_PLAN_FLAG := -DLAYER_PLAN
+LAYER_PLAN_REPORT := --plan
+work/build/test_plan_loopback: tests/plan_loopback.c tests/loopback_fixture.c tests/plan_fixture.h tests/loopback_fixture.h work/build/libp2p-core.a
+	$(CC) -Iinclude -Iinternal -Ibuffer $(CPPFLAGS) $(CFLAGS) -std=c99 -Wall -Wextra -Werror -pedantic $(filter %.c,$^) work/build/libp2p-core.a $(LDFLAGS) -o $@
+check test: work/build/test_plan_loopback
+endif
+LAYER_SRC := $(LAYER_PLAN_SRC) tests/layer_bench.c tests/loopback_fixture.c core/engine.c core/engine_poll.c \
+             core/engine_resources.c core/metadata.c buffer/packet_view.c buffer/packet_ref.c \
+             pal/socket/udp_posix.c pal/poller/reactor_poll.c net/timer.c $(wildcard pal/clock/*.c)
+.PHONY: bench-layers
+ifneq ($(LOOPBACK_ENABLED),)
+bench-layers: $(LAYER_SRC) tests/layer_report.py
+	@mkdir -p $(LAYER_DIR)
+	@rm -f $(LAYER_DIR)/report.txt $(LAYER_DIR)/report.tmp
+	TMPDIR=$(abspath $(LAYER_DIR)) $(CC) -Iinclude -Ibuffer -Iinternal -DP2P_ENGINE_WAIT=1 $(LAYER_PLAN_FLAG) $(CPPFLAGS) -O2 $(CFLAGS) -std=c99 -Wall -Wextra -Werror -pedantic $(LAYER_SRC) $(LDFLAGS) -o $(LAYER_DIR)/layer_bench
+	$(call run_bench,$(LAYER_DIR),python3 -B tests/layer_report.py $(LAYER_DIR)/layer_bench $(LAYER_PLAN_REPORT))
+else
+bench-layers:
+	$(call skip_bench,$(LAYER_DIR),layer_bench)
+endif
+
+# Explicit opt-in only. Compile both the harness and pool with the same flags.
+POOL_BENCH_DIR := work/packet-pool-bench
+.PHONY: bench-packet-pool
+ifneq ($(filter buffer,$(SELECTED_MODULES)),)
+bench-packet-pool: tests/packet_pool_bench.c buffer/packet_ref.c buffer/packet_view.c
+	@mkdir -p $(POOL_BENCH_DIR)
+	TMPDIR=$(abspath $(POOL_BENCH_DIR)) $(CC) -Iinclude -Ibuffer $(CPPFLAGS) -O2 $(CFLAGS) -std=c99 -Wall -Wextra -Werror -pedantic $^ $(LDFLAGS) -o $(POOL_BENCH_DIR)/packet_pool_bench
+	$(call run_bench,$(POOL_BENCH_DIR),$(POOL_BENCH_DIR)/packet_pool_bench)
+else
+bench-packet-pool:
+	$(call skip_bench,$(POOL_BENCH_DIR),packet_pool_bench)
+endif
+
+ifneq ($(BASELINE_ENABLED),)
 udp-baseline: $(UDP_DIR)/udp_baseline
 $(UDP_DIR)/udp_baseline: tests/udp_baseline.c Makefile
 	@mkdir -p $(UDP_DIR)
 	TMPDIR=$(abspath $(UDP_DIR)) $(CC) $(CPPFLAGS) $(CFLAGS) -std=c99 -Wall -Wextra -Werror -pedantic $< $(LDFLAGS) -o $@
 
 check-udp-baseline: $(UDP_DIR)/udp_baseline tests/udp_baseline.sh
-	sh tests/udp_baseline.sh $< > $(UDP_DIR)/report.txt
-check test: check-udp-baseline
-ifeq ($(ENABLE_udp_metrics),1)
-.PHONY: udp-metrics check-udp-metrics
+	$(call run_bench,$(UDP_DIR),sh tests/udp_baseline.sh $<)
+else
+udp-baseline: check-udp-baseline
+check-udp-baseline:
+	$(call skip_bench,$(UDP_DIR),udp_baseline)
+endif
+
+ifneq ($(METRICS_ENABLED),)
 $(METRICS_DIR)/udp_metrics: tests/udp_baseline.c Makefile
 	@mkdir -p $(METRICS_DIR)
 	TMPDIR=$(abspath $(METRICS_DIR)) $(CC) $(CPPFLAGS) $(CFLAGS) -std=c99 -Wall -Wextra -Werror -pedantic -DUDP_METRICS $(LDFLAGS) $< -o $@
 
-udp-metrics check-udp-metrics: $(METRICS_DIR)/udp_metrics tests/udp_metrics.py
-	TMPDIR=$(abspath $(METRICS_DIR)) python3 -B tests/udp_metrics.py $< > $(METRICS_DIR)/report.txt
-check test: check-udp-metrics
-REPORT_DIR := work/phase53-udp
-ENABLE_udp_report ?= 1
-ifeq ($(ENABLE_udp_report),1)
-.PHONY: check-udp-report udp-report
-udp-report check-udp-report: tests/udp_baseline.c tests/udp_metrics.py
-	@mkdir -p $(REPORT_DIR)
-	TMPDIR=$(abspath $(REPORT_DIR)) $(CC) -std=c99 -O2 -Wall -Wextra -Werror -pedantic -DUDP_METRICS -DUDP_REPORT_TEST $< -o $(REPORT_DIR)/udp_report
-	TMPDIR=$(abspath $(REPORT_DIR)) python3 -B tests/udp_metrics.py $(REPORT_DIR)/udp_report --report > $(REPORT_DIR)/report.tmp
-	mv $(REPORT_DIR)/report.tmp $(REPORT_DIR)/report.txt
-check test: check-udp-report
-endif
-endif
-endif
+check-udp-metrics: $(METRICS_DIR)/udp_metrics tests/udp_metrics.py
+	$(call run_bench,$(METRICS_DIR),python3 -B tests/udp_metrics.py $<)
+else
+check-udp-metrics:
+	$(call skip_bench,$(METRICS_DIR),udp_metrics)
 endif
 
-check test: all | work/results/phase03
-	@mkdir -p work/results/phase12 work/phase42-timer work/phase43-reliability
-ifneq ($(TIMER_ENABLED),)
-	work/build/test_reliability_phase43 > work/phase43-reliability/test.txt
+ifneq ($(REPORT_ENABLED),)
+check-udp-report: tests/udp_baseline.c tests/udp_metrics.py
+	@mkdir -p $(REPORT_DIR)
+	TMPDIR=$(abspath $(REPORT_DIR)) $(CC) -std=c99 -O2 -Wall -Wextra -Werror -pedantic -DUDP_METRICS -DUDP_REPORT_TEST $< -o $(REPORT_DIR)/udp_report
+	$(call run_bench,$(REPORT_DIR),python3 -B tests/udp_metrics.py $(REPORT_DIR)/udp_report --report)
 else
-	@printf '%s\n' 'SKIP reliability: pal/poller disabled' > work/phase43-reliability/test.txt
+check-udp-report:
+	$(call skip_bench,$(REPORT_DIR),udp_report)
+endif
+
+ifneq ($(filter path,$(SELECTED_MODULES)),)
+work/build/test_session_model: tests/session_model.c internal/session_model.h work/build/libp2p-core.a
+	$(CC) -Iinclude -Iinternal $(CPPFLAGS) $(CFLAGS) -std=c99 -Wall -Wextra -Werror -pedantic $< work/build/libp2p-core.a $(LDFLAGS) -o $@
+check test: work/build/test_session_model
+endif
+
+CHECK_DIRS := work/phase15-rdv work/phase14-plan work/phase13-session work/phase08-loopback work/phase07-poll work/phase06-engine work/phase21-packet-view work/phase22-packet-ref work/phase23-packet-ref-boundary \
+              work/phase31-packet-pool work/phase32-pool work/phase33-pool work/phase41-reactor \
+              work/phase42-timer work/phase43-reactor-timer
+OLD_RESULTS := work/phase43-reliability/test.txt work/build/test_reliability_phase43
+
+check test: all | work/results/phase03
+	@rm -f $(OLD_RESULTS) $(addsuffix /test.txt,$(CHECK_DIRS)) $(addsuffix /report.txt,$(CHECK_DIRS))
+	@mkdir -p work/results/phase12 $(CHECK_DIRS)
+ifneq ($(RDV_ENABLED),)
+	work/build/test_rdv_loopback > work/phase15-rdv/test.txt
+else
+	@rm -f work/build/test_rdv_loopback
+	@printf '%s\n' 'SKIP RDV loopback: rdv disabled or missing dependency' | tee work/phase15-rdv/test.txt
+endif
+ifneq ($(PLAN_ENABLED),)
+	work/build/test_plan_loopback > work/phase14-plan/test.txt
+else
+	@rm -f work/build/test_plan_loopback
+	@printf '%s\n' 'SKIP Plan loopback: path disabled or missing dependency' | tee work/phase14-plan/test.txt
+endif
+ifneq ($(filter path,$(SELECTED_MODULES)),)
+	work/build/test_session_model > work/phase13-session/test.txt
+else
+	@rm -f work/build/test_session_model
+	@printf '%s\n' 'SKIP Session model: path disabled' | tee work/phase13-session/test.txt
+endif
+ifneq ($(LOOPBACK_ENABLED),)
+	work/build/test_engine_loopback > work/phase08-loopback/test.txt
+else
+	@rm -f work/build/test_engine_loopback
+	@printf '%s\n' 'SKIP Engine loopback: missing dependency' | tee work/phase08-loopback/test.txt
+endif
+ifneq ($(TIMER_ENABLED),)
+	work/build/test_reactor_timer_phase43 > work/phase43-reactor-timer/test.txt
+else
+	@printf '%s\n' 'SKIP Reactor/Timer: disabled or missing dependency' | tee work/phase43-reactor-timer/test.txt
 endif
 ifneq ($(TIMER_ENABLED),)
 	work/build/test_timer_phase42 > work/phase42-timer/test.txt
 else
-	@printf '%s\n' 'SKIP Timer: disabled or missing dependency' > work/phase42-timer/test.txt
+	@printf '%s\n' 'SKIP Timer: disabled or missing dependency' | tee work/phase42-timer/test.txt
 endif
-	@mkdir -p work/phase41-reactor work/phase21-packet-view work/phase22-packet-ref work/phase23-packet-ref-boundary work/phase31-packet-pool
-	@mkdir -p work/results/phase12
-	@mkdir -p work/phase32-pool work/phase33-pool
 ifneq ($(filter buffer,$(SELECTED_MODULES)),)
 	work/build/test_packet_checkout > work/phase32-pool/test.txt
 	work/build/test_packet_view > work/phase21-packet-view/test.txt
@@ -182,36 +302,40 @@ ifneq ($(filter buffer,$(SELECTED_MODULES)),)
 		'PASS repeated lifecycle reuse and allocation-free steady state' \
 		> work/phase33-pool/report.txt
 else
-	@printf '%s\n' 'SKIP Packet Ref: buffer disabled' > work/phase22-packet-ref/test.txt
-	@printf '%s\n' 'SKIP Packet Ref boundary tests: buffer disabled' > work/phase23-packet-ref-boundary/test.txt
-	@printf '%s\n' 'SKIP Packet Ref boundary tests: buffer disabled' > work/phase23-packet-ref-boundary/report.txt
-	@printf '%s\n' 'SKIP Packet checkout: buffer disabled' > work/phase32-pool/test.txt
-	@printf '%s\n' 'SKIP Packet Pool: buffer disabled' > work/phase31-packet-pool/test.txt
-	@printf '%s\n' 'SKIP Packet Pool phase 3.3: buffer disabled' > work/phase33-pool/test.txt
-	@printf '%s\n' 'SKIP Packet Pool phase 3.3: buffer disabled' > work/phase33-pool/report.txt
+	@printf '%s\n' 'SKIP Packet View: buffer disabled' | tee work/phase21-packet-view/test.txt
+	@printf '%s\n' 'SKIP Packet Ref: buffer disabled' | tee work/phase22-packet-ref/test.txt
+	@printf '%s\n' 'SKIP Packet Ref boundary tests: buffer disabled' | tee work/phase23-packet-ref-boundary/test.txt work/phase23-packet-ref-boundary/report.txt
+	@printf '%s\n' 'SKIP Packet checkout: buffer disabled' | tee work/phase32-pool/test.txt
+	@printf '%s\n' 'SKIP Packet Pool: buffer disabled' | tee work/phase31-packet-pool/test.txt work/phase31-packet-pool/report.txt
+	@printf '%s\n' 'SKIP Packet Pool phase 3.3: buffer disabled' | tee work/phase33-pool/test.txt work/phase33-pool/report.txt
 endif
 ifneq ($(filter pal/poller,$(SELECTED_MODULES)),)
 	work/build/test_reactor_phase41 > work/phase41-reactor/test.txt
-	@printf '%s\\n' 'PASS blocking readiness wait, token delivery, modify and unregister' > work/phase41-reactor/report.txt
+	@printf '%s\n' 'PASS blocking readiness wait, token delivery, modify and unregister' > work/phase41-reactor/report.txt
 else
-	@printf '%s\\n' 'SKIP Reactor: pal/poller disabled' > work/phase41-reactor/test.txt
-	@printf '%s\\n' 'SKIP Reactor: pal/poller disabled' > work/phase41-reactor/report.txt
+	@printf '%s\n' 'SKIP Reactor: pal/poller disabled' | tee work/phase41-reactor/test.txt work/phase41-reactor/report.txt
 endif
 
 ifneq ($(filter pal/socket,$(SELECTED_MODULES)),)
 	work/build/test_udp > work/results/phase12/udp.txt
 else
-	@printf '%s\n' 'SKIP UDP: pal/socket disabled' > work/results/phase12/udp.txt
+	@printf '%s\n' 'SKIP UDP: pal/socket disabled' | tee work/results/phase12/udp.txt
 endif
 ifneq ($(filter core,$(SELECTED_MODULES)),)
 	work/build/test_metadata > work/results/phase03/metadata.txt
+	work/build/test_engine > work/phase06-engine/test.txt
+	work/build/test_engine_poll > work/phase07-poll/test.txt
 else
-	@printf '%s\n' 'SKIP metadata: core disabled' > work/results/phase03/metadata.txt
+	@printf '%s\n' 'SKIP Engine poll: core disabled' | tee work/phase07-poll/test.txt
+	@printf '%s\n' 'SKIP Engine: core disabled' | tee work/phase06-engine/test.txt
+	@printf '%s\n' 'SKIP metadata: core disabled' | tee work/results/phase03/metadata.txt
 endif
 	@printf '%s\n' 'PASS C99 packet layout assertions'
+ifneq ($(filter buffer,$(SELECTED_MODULES)),)
 	@printf '%s\n' 'PASS Packet View semantics (see work/phase21-packet-view/test.txt)'
 	@printf '%s\n' 'PASS Packet Ref ownership and boundary semantics (see work/phase22-packet-ref/test.txt)'
 	@printf '%s\n' 'PASS Packet Ref push/pull/put/trim boundary tests (see work/phase23-packet-ref-boundary/test.txt)'
+endif
 
 modules:
 	@printf 'profile=%s\nmodules=%s\n' '$(BUILD_PROFILE)' '$(SELECTED_MODULES)'
@@ -235,4 +359,4 @@ endif
 	@printf '%s\n' 'PASS install selected build artifacts only'
 
 clean:
-	rm -rf work/build work/results work/tmp $(UDP_DIR)/udp_baseline $(METRICS_DIR)/udp_metrics work/phase53-udp/udp_report work/phase53-udp/report.tmp
+	rm -rf work/build work/results work/tmp $(POOL_BENCH_DIR) $(LAYER_DIR) $(CHECK_DIRS) work/phase43-reliability $(UDP_DIR) $(METRICS_DIR) $(REPORT_DIR)

@@ -24,6 +24,11 @@ typedef struct p2p_packet_pool_config_v1 {
     uint16_t tailroom;
 } p2p_packet_pool_config_v1;
 
+typedef struct p2p_packet_free_fifo_v1 {
+    uint16_t head; /* absolute position in free_slots */
+    uint16_t count;
+} p2p_packet_free_fifo_v1;
+
 typedef struct p2p_packet_pool_v1 {
     uint8_t *base;
     uint16_t stride;
@@ -33,6 +38,8 @@ typedef struct p2p_packet_pool_v1 {
     uint16_t control_count;
     uint16_t *generation;
     uint8_t *used;
+    uint16_t *free_slots; /* NULL selects first-free scan */
+    p2p_packet_free_fifo_v1 fifo[2]; /* indexed by pool class */
 } p2p_packet_pool_v1;
 
 /* Internal checkout only, not an SDK ABI or queue entry. The owner is
@@ -64,6 +71,14 @@ int p2p_packet_pool_storage_bytes(const p2p_packet_pool_config_v1 *config,
 int p2p_packet_pool_init_config(p2p_packet_pool_v1 *pool, uint8_t *storage,
                                 const p2p_packet_pool_config_v1 *config,
                                 uint16_t *generation, uint8_t *used);
+
+/* Optional O(1) path. Supply a dedicated, non-overlapping array of at
+ * least data_count + control_count uint16_t entries for the pool lifetime.
+ * DATA and CONTROL use disjoint rings; do not modify live metadata. */
+int p2p_packet_pool_init_indexed(p2p_packet_pool_v1 *pool, uint8_t *storage,
+                                 const p2p_packet_pool_config_v1 *config,
+                                 uint16_t *generation, uint8_t *used,
+                                 uint16_t *free_slots, uint32_t entry_count);
 
 /* Compatibility shorthand for a data-only fixed pool. */
 int p2p_packet_pool_init(p2p_packet_pool_v1 *pool, uint8_t *storage,

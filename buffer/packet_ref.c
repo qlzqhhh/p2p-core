@@ -55,10 +55,30 @@ int p2p_packet_pool_init_config(p2p_packet_pool_v1 *pool, uint8_t *storage,
     pool->control_count = config->control_count;
     pool->generation = generation;
     pool->used = used;
+    pool->free_slots = 0;
+    pool->fifo[P2P_PACKET_POOL_DATA] = (p2p_packet_free_fifo_v1){0, config->data_count};
+    pool->fifo[P2P_PACKET_POOL_CONTROL] = (p2p_packet_free_fifo_v1){config->data_count,
+                                                                 config->control_count};
     for (i = 0; i < pool->count; ++i) {
         generation[i] = 1u;
         used[i] = 0u;
     }
+    return 1;
+}
+
+int p2p_packet_pool_init_indexed(p2p_packet_pool_v1 *pool, uint8_t *storage,
+                                 const p2p_packet_pool_config_v1 *config,
+                                 uint16_t *generation, uint8_t *used,
+                                 uint16_t *free_slots, uint32_t entry_count)
+{
+    uint16_t i;
+    if (!free_slots || !config ||
+        entry_count < (uint32_t)config->data_count + config->control_count ||
+        !p2p_packet_pool_init_config(pool, storage, config, generation, used))
+        return 0;
+    for (i = 0; i < pool->count; ++i)
+        free_slots[i] = i;
+    pool->free_slots = free_slots;
     return 1;
 }
 
@@ -133,16 +153,25 @@ static p2p_packet_pool_result acquire_slot(p2p_packet_pool_v1 *pool,
         first = 0;
         end = data_count;
     }
-    for (i = first; i < end; ++i) {
-        if (pool->used[i] == 0) {
-            pool->used[i] = 1u;
-            ref->token = make_token(i, pool->generation[i]);
-            ref->offset = pool->headroom;
-            ref->length = 0;
-            return P2P_PACKET_POOL_OK;
-        }
+    if (pool->free_slots) {
+        p2p_packet_free_fifo_v1 *q = &pool->fifo[class_id];
+        if (!q->count)
+            return P2P_PACKET_POOL_EXHAUSTED;
+        i = pool->free_slots[q->head];
+        if (++q->head == end)
+            q->head = first;
+        --q->count;
+    } else {
+        for (i = first; i < end && pool->used[i]; ++i)
+            ;
+        if (i == end)
+            return P2P_PACKET_POOL_EXHAUSTED;
     }
-    return P2P_PACKET_POOL_EXHAUSTED;
+    pool->used[i] = 1u;
+    ref->token = make_token(i, pool->generation[i]);
+    ref->offset = pool->headroom;
+    ref->length = 0;
+    return P2P_PACKET_POOL_OK;
 }
 
 p2p_packet_pool_result p2p_packet_pool_acquire(p2p_packet_pool_v1 *pool,
@@ -177,6 +206,18 @@ int p2p_packet_ref_release(p2p_packet_pool_v1 *pool,
     uint16_t next;
     if (!decode_ref(pool, ref, &slot))
         return 0;
+    if (pool->free_slots) {
+        uint16_t data = (uint16_t)(pool->count - pool->control_count);
+        int control = slot >= data;
+        p2p_packet_free_fifo_v1 *q = &pool->fifo[control ? P2P_PACKET_POOL_CONTROL :
+                                                         P2P_PACKET_POOL_DATA];
+        /* The validated live slot guarantees room. Wrap at most once. */
+        uint32_t tail = (uint32_t)q->head + q->count;
+        if (tail >= (control ? pool->count : data))
+            tail -= control ? pool->control_count : data;
+        pool->free_slots[tail] = slot;
+        ++q->count;
+    }
     pool->used[slot] = 0u;
     next = (uint16_t)(pool->generation[slot] + 1u);
     pool->generation[slot] = next == 0 ? 1u : next;

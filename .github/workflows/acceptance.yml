@@ -1,0 +1,24 @@
+name: C99 acceptance
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  acceptance:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        cc: [gcc, clang]
+        profile: [tiny, standard, full, trimmed]
+    env:
+      CC: ${{ matrix.cc }}
+      CLANG: clang
+    steps:
+      - uses: actions/checkout@v4
+      - run: sh tests/acceptance.sh "${{ matrix.profile }}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: results-${{ matrix.cc }}-${{ matrix.profile }}
+          path: work/**/*.txt

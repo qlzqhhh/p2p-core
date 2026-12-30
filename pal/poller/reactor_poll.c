@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include <errno.h>
 #include <limits.h>
+#include <time.h>
 #ifndef POLLRDHUP
 #define POLLRDHUP 0
 #endif
@@ -36,10 +37,22 @@ pal_rc pal_wait_once(pal_waitset*w,pal_event*out,uint32_t cap,int32_t ms){uint32
 }
 pal_rc pal_wait(pal_waitset *w, pal_event *out, uint32_t cap, int32_t ms)
 {
+    struct timespec start, now;
+    int32_t remaining = ms;
     pal_rc rc;
-    do {
-        rc = pal_wait_once(w, out, cap, ms);
-    } while (rc == PAL_INTR);
-    return rc;
+    /* Keep the poll backend usable without the optional pal/clock module. */
+    if (ms > 0 && clock_gettime(CLOCK_MONOTONIC, &start)) return P2P_IO;
+    for (;;) {
+        int64_t elapsed_ns;
+        rc = pal_wait_once(w, out, cap, remaining);
+        if (rc != PAL_INTR) return rc;
+        if (ms <= 0) continue;
+        if (clock_gettime(CLOCK_MONOTONIC, &now)) return P2P_IO;
+        /* Round the remaining duration up to poll's millisecond precision. */
+        elapsed_ns = (now.tv_sec - start.tv_sec) * 1000000000LL
+                     + now.tv_nsec - start.tv_nsec;
+        if (elapsed_ns >= (int64_t)ms * 1000000) return 0;
+        remaining = ms - (int32_t)(elapsed_ns / 1000000);
+    }
 }
 void pal_wait_destroy(pal_waitset*w){if(w){free(w->map);free(w->fds);free(w->items);free(w);}}

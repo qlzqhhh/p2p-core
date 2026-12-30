@@ -18,11 +18,11 @@ void *__wrap_malloc(size_t size)
     return __real_malloc(size);
 }
 
-int main(void)
+static void lifecycle(int indexed)
 {
     enum { DATA_COUNT = 3, CONTROL_COUNT = 2, COUNT = 5, STRIDE = 32 };
     uint8_t storage[COUNT * STRIDE];
-    uint16_t generation[COUNT];
+    uint16_t generation[COUNT], free_slots[COUNT];
     uint8_t used[COUNT];
     p2p_packet_pool_config_v1 config = {
         STRIDE, DATA_COUNT, CONTROL_COUNT, 8u, 4u
@@ -39,8 +39,12 @@ int main(void)
     assert(p2p_packet_pool_config_valid(&config));
     allocation_forbidden = 1;
     unsigned before = malloc_calls;
-    assert(p2p_packet_pool_init_config(&pool, storage, &config,
-                                       generation, used));
+    if (indexed)
+        assert(p2p_packet_pool_init_indexed(&pool, storage, &config, generation, used,
+                                            free_slots, COUNT));
+    else
+        assert(p2p_packet_pool_init_config(&pool, storage, &config,
+                                           generation, used));
     assert(malloc_calls == before);
 
     /* The data and control reservations are independently bounded. */
@@ -98,6 +102,12 @@ int main(void)
     }
     assert(malloc_calls == before);
     allocation_forbidden = 0;
-    puts("PASS phase 3.3 pool: exhaustion, bounded interleaving, lifecycle and no allocation");
+}
+
+int main(void)
+{
+    lifecycle(0);
+    lifecycle(1);
+    puts("PASS phase 3.3 pool: scan and FIFO exhaustion, bounded interleaving, lifecycle and no allocation");
     return 0;
 }

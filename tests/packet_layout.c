@@ -6,19 +6,7 @@
 #include <stddef.h>
 #include <limits.h>
 
-typedef struct p2p_packet_view_v1 {
-    uint8_t  *base;
-    uint16_t  capacity;
-    uint16_t  offset;
-    uint16_t  length;
-    uint16_t  flags;
-} p2p_packet_view_v1;
-
-typedef struct p2p_packet_ref_v1 {
-    uint32_t  token;
-    uint16_t  offset;
-    uint16_t  length;
-} p2p_packet_ref_v1;
+#include "../buffer/packet_ref_internal.h"
 
 #define P2P_LAYOUT_ASSERT(name, expression) \
     typedef char p2p_layout_assert_##name[(expression) ? 1 : -1]

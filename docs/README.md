@@ -1,31 +1,21 @@
-# P2P Core 架构设计 V1.3
+# P2P Core 文档索引
 
-本目录是 V1.3 架构评审稿，重点冻结**数据面边界和生命周期合同**，不是已完成的通信实现。
+先读[实现状态与交接](IMPLEMENTATION_STATUS.md)，再按任务查设计。判断某个 API 是否可用，请查[当前公共头](../include/p2p.h)，不要从架构附录或预留目录推断。
 
-## 重点结论
+## 构建、验证与测量
 
-1. 第一优先级是连接建立后的持续传输效率：有效吞吐、PPS、CPU、内存、低延迟、丢包和复制成本共同评估。
-2. `p2p_packet_view_v1` 是处理视图：32 位通常 12 字节，64 位通常 16 字节；指针导致的差异是预期，不是版本漂移。
-3. `p2p_packet_ref_v1` 是固定池队列引用：32/64 位都为 8 字节；队列不携带平台结构和大段上下文。
-4. 基础 Packet 不放所有权、重传、日志、Socket、Session、`OVERLAPPED` 或回调指针；新元数据使用 sidecar、lease 或 request。
-5. PAL 现在预留三类执行后端：Readiness（epoll/poll/kqueue/WSAPoll）、Completion（IOCP/APC/io_uring）和 Host-driven（Web/GUI/游戏宿主）。
-6. IOCP、APC、Web 的**架构边界已经确定**，具体函数签名、浏览器协议和优化实现尚未冻结。
-7. 这三类后端不会让 Tiny 数据路径承担其开销：Tiny 使用同步 readiness 路径；完成后端才启用有界 I/O Request Pool；Web 是独立构建目标。
+- [项目入口](../README.md) · [档位、裁剪与安装](build_profiles.md) · [本地验收与 CI 配置](acceptance.md)。[验收脚本](../tests/acceptance.sh) 本地 8/8 通过，不代表远端执行记录。
+- [Packet Pool 实测](packet_pool_benchmark.md)：05b 保留扫描，另提供按 DATA/CONTROL 分离的 FIFO；比较不同占用率下的获取和归还成本。
+- [分层实测](layer_benchmark.md)：本机回环 B0–B5，启用 path 时追加 B6 发送准入。与[计划回环](../tests/plan_loopback.c)、[内存 RDV](../tests/rdv_loopback.c) 一样，不能据此宣称完成端到端 SDK。
+- [布局断言](../tests/packet_layout.c) · [前端检查脚本](../tests/verify.sh) · [历史输出](../tests/results.txt)。11 个目标只验证前端，不等于目标机链接、运行或网络互通。
 
-## 文件
+## 设计与实现的分界
 
-- `ARCHITECTURE.md`：人类和 AI 应优先阅读的总文档。
-- `packet_contract_v1.md`：Packet、Storage、Pool、所有权、Fast Path 和低延迟合同。
-- `io_contract_v1.md`：PAL 三类执行后端、同步/异步完成语义。
-- `web_boundary_v1.md`：WebAssembly、浏览器 Transport 和宿主事件边界。
-- `packet_layout.c`、`verify.sh`、`results.txt`：11 个目标的 C99 布局检查。
+| 设计资料 | 当前对应范围 |
+|---|---|
+| [架构 v1.3](ARCHITECTURE.md) | 第 1、2 节给出约束，第 3 节划分职责；附录是设计快照。当前仅有最小 Engine 和[独立会话模型](../internal/session_model.h)，没有完整 SDK 或四角色服务。 |
+| [Packet 合同](packet_contract_v1.md) | View 只描述访问区间，Ref 是 8 字节池内引用；固定池和租约已实现。异步持有、完整快速路径和高级 SDK 缓冲接口不能由此推出。 |
+| [I/O 合同](io_contract_v1.md) | 现有 POSIX 非阻塞 UDP 和 poll 就绪后端；Completion、IOCP、APC 与宿主驱动仍是设计边界。 |
+| [Web 边界](web_boundary_v1.md) | WebAssembly、浏览器 Transport 和宿主事件需独立设计与构建，尚无浏览器实现。 |
 
-## 状态标记
-
-- **已确定的架构边界**：优先级、Packet 不变量、所有权终态、三类 I/O 后端边界、Transport 不强制拥有 `pal_socket`。
-- **初步建议**：字段的最终名字、池 class 数量、批量 API 参数、Completion API 参数、Web 网关协议。
-- **尚未实现**：本目录没有声称 IOCP、APC、Web、Packet Pool 或 Fast Path 已经实现。
-
-## 验证结果
-
-`results.txt` 是前端布局检查结果。它验证 C99 结构体字段顺序、预期大小和关键偏移，不等于真实平台的链接、运行、网络互通或性能测试。
+优先评估建连后的有效吞吐、PPS、CPU、内存、延迟、丢包与复制成本。不要用连接速度替代持续传输结果，也不要将单机回环外推到实际网络。
