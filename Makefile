@@ -1,0 +1,96 @@
+export TMPDIR := $(CURDIR)/work/tmp
+
+CC ?= cc
+AR ?= ar
+BUILD_PROFILE ?= tiny
+PREFIX ?= /usr/local
+
+MODULES := core buffer codec data candidate/stun traversal path transport protocol security pal/clock pal/interface pal/memory pal/poller pal/random pal/socket net rdv relay servers/rdv servers/relay servers/stun nal ncm nd
+
+ifeq ($(BUILD_PROFILE),tiny)
+PROFILE_MODULES := core buffer data pal/clock pal/memory pal/socket net
+else ifeq ($(BUILD_PROFILE),standard)
+PROFILE_MODULES := core buffer codec data candidate/stun traversal path transport protocol security pal/clock pal/interface pal/memory pal/poller pal/random pal/socket net rdv relay
+else ifeq ($(BUILD_PROFILE),full)
+PROFILE_MODULES := $(MODULES)
+else
+$(error Unknown BUILD_PROFILE '$(BUILD_PROFILE)'; choose tiny, standard, or full)
+endif
+
+# Per-module ENABLE_<name> overrides: 1 includes, 0 excludes. Slashes in
+# module names become underscores, e.g. ENABLE_servers_stun=0.
+SELECTED_MODULES := $(foreach m,$(MODULES),$(if $(filter 1,$(ENABLE_$(subst /,_,$(m)))),$(m),$(if $(filter 0,$(ENABLE_$(subst /,_,$(m)))),,$(if $(filter $(m),$(PROFILE_MODULES)),$(m)))))
+
+MODULE_SOURCES := $(foreach m,$(SELECTED_MODULES),$(wildcard $(m)/*.c))
+MODULE_OBJECTS := $(patsubst %.c,work/build/%.o,$(MODULE_SOURCES))
+
+.PHONY: all check test verify clean modules install FORCE
+all: work/build/packet_layout.o work/build/libp2p-core.a
+
+work/build work/tmp work/results work/results/phase03:
+	mkdir -p $@
+
+work/build/packet_layout.o: tests/packet_layout.c Makefile | work/build work/tmp
+	$(CC) $(CPPFLAGS) $(CFLAGS) -std=c99 -Wall -Wextra -Werror -pedantic -c $< -o $@
+
+work/build/%.o: %.c include/p2p.h Makefile | work/build work/tmp
+	@mkdir -p $(dir $@)
+	$(CC) -Iinclude $(CPPFLAGS) $(CFLAGS) -std=c99 -Wall -Wextra -Werror -pedantic -c $< -o $@
+
+# Removing a prerequisite does not invalidate an archive; ar also retains old members.
+work/build/libp2p-core.a: FORCE $(MODULE_OBJECTS) | work/build
+	rm -f $@
+ifneq ($(strip $(MODULE_OBJECTS)),)
+	$(AR) rcs $@ $(MODULE_OBJECTS)
+endif
+
+ifneq ($(filter core,$(SELECTED_MODULES)),)
+work/build/test_metadata: tests/metadata.c internal/abi.h work/build/libp2p-core.a
+	$(CC) -Iinclude -Iinternal $(CPPFLAGS) $(CFLAGS) -std=c99 -Wall -Wextra -Werror -pedantic $< work/build/libp2p-core.a $(LDFLAGS) -o $@
+
+check test: work/build/test_metadata
+endif
+ifneq ($(filter pal/socket,$(SELECTED_MODULES)),)
+work/build/pal/socket/udp_posix.o: internal/pal.h pal/types.h
+work/build/test_udp: tests/udp.c internal/pal.h pal/types.h work/build/libp2p-core.a
+	$(CC) -Iinclude -Iinternal $(CPPFLAGS) $(CFLAGS) -std=c99 -Wall -Wextra -Werror -pedantic $< work/build/libp2p-core.a $(LDFLAGS) -o $@
+
+check test: work/build/test_udp
+endif
+check test: all | work/results/phase03
+	@mkdir -p work/results/phase12
+ifneq ($(filter pal/socket,$(SELECTED_MODULES)),)
+	work/build/test_udp > work/results/phase12/udp.txt
+else
+	@printf '%s\n' 'SKIP UDP: pal/socket disabled' > work/results/phase12/udp.txt
+endif
+ifneq ($(filter core,$(SELECTED_MODULES)),)
+	work/build/test_metadata > work/results/phase03/metadata.txt
+else
+	@printf '%s\n' 'SKIP metadata: core disabled' > work/results/phase03/metadata.txt
+endif
+	@printf '%s\n' 'PASS C99 packet layout assertions'
+
+modules:
+	@printf 'profile=%s\nmodules=%s\n' '$(BUILD_PROFILE)' '$(SELECTED_MODULES)'
+
+verify: check | work/results work/tmp
+	sh tests/verify.sh > work/results/layout.txt
+	cmp tests/results.txt work/results/layout.txt
+	@printf '%s\n' 'PASS 11 target layout checks'
+	AR="$(AR)" sh tests/profiles.sh > work/results/phase03/profiles.txt
+	@printf '%s\n' 'PASS build profile isolation'
+
+install: all
+ifneq ($(strip $(MODULE_OBJECTS)),)
+	install -d '$(DESTDIR)$(PREFIX)/lib'
+	install -m 644 work/build/libp2p-core.a '$(DESTDIR)$(PREFIX)/lib/'
+ifneq ($(filter core,$(SELECTED_MODULES)),)
+	install -d '$(DESTDIR)$(PREFIX)/include'
+	install -m 644 include/p2p.h '$(DESTDIR)$(PREFIX)/include/'
+endif
+endif
+	@printf '%s\n' 'PASS install selected build artifacts only'
+
+clean:
+	rm -rf work/build work/results work/tmp

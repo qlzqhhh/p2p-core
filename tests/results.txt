@@ -1,0 +1,11 @@
+PASS x86_64-linux-gnu
+PASS i686-linux-gnu
+PASS aarch64-linux-gnu
+PASS armv7-linux-gnueabihf
+PASS mips-linux-gnu
+PASS mipsel-linux-gnu
+PASS aarch64-linux-android24
+PASS armv7a-linux-androideabi21
+PASS x86_64-pc-windows-msvc
+PASS i686-pc-windows-msvc
+PASS aarch64-pc-windows-msvc
