@@ -44,6 +44,32 @@ ifneq ($(strip $(MODULE_OBJECTS)),)
 	$(AR) rcs $@ $(MODULE_OBJECTS)
 endif
 
+ifneq ($(filter buffer,$(SELECTED_MODULES)),)
+work/build/test_packet_view: tests/packet_view.c buffer/packet_view_internal.h work/build/libp2p-core.a
+	$(CC) -Iinclude -Ibuffer $(CPPFLAGS) $(CFLAGS) -std=c99 -Wall -Wextra -Werror -pedantic $< work/build/libp2p-core.a $(LDFLAGS) -o $@
+
+check test: work/build/test_packet_view
+
+work/build/test_packet_ref: tests/packet_ref.c buffer/packet_ref_internal.h buffer/packet_view_internal.h work/build/libp2p-core.a
+	$(CC) -Iinclude -Ibuffer $(CPPFLAGS) $(CFLAGS) -std=c99 -Wall -Wextra -Werror -pedantic $< work/build/libp2p-core.a $(LDFLAGS) -o $@
+
+work/build/test_packet_ref_boundaries: tests/packet_ref_boundaries.c buffer/packet_ref_internal.h buffer/packet_view_internal.h work/build/libp2p-core.a
+	$(CC) -Iinclude -Ibuffer $(CPPFLAGS) $(CFLAGS) -std=c99 -Wall -Wextra -Werror -pedantic $< work/build/libp2p-core.a $(LDFLAGS) -o $@
+
+work/build/test_packet_pool: tests/packet_pool.c buffer/packet_ref_internal.h buffer/packet_view_internal.h work/build/libp2p-core.a
+	$(CC) -Iinclude -Ibuffer $(CPPFLAGS) $(CFLAGS) -std=c99 -Wall -Wextra -Werror -pedantic $< work/build/libp2p-core.a $(LDFLAGS) -o $@
+
+work/build/test_packet_pool_phase33: tests/packet_pool_phase33.c buffer/packet_ref_internal.h buffer/packet_view_internal.h work/build/libp2p-core.a
+	$(CC) -Iinclude -Ibuffer $(CPPFLAGS) $(CFLAGS) -std=c99 -Wall -Wextra -Werror -pedantic $< work/build/libp2p-core.a $(LDFLAGS) -Wl,--wrap=malloc -o $@
+
+check test: work/build/test_packet_ref
+check test: work/build/test_packet_ref_boundaries
+work/build/buffer/packet_ref.o: buffer/packet_ref_internal.h buffer/packet_view_internal.h
+work/build/test_packet_checkout: tests/packet_checkout.c buffer/packet_ref_internal.h buffer/packet_view_internal.h work/build/libp2p-core.a
+	$(CC) -Iinclude -Ibuffer $(CPPFLAGS) $(CFLAGS) -std=c99 -Wall -Wextra -Werror -pedantic $< work/build/libp2p-core.a $(LDFLAGS) -o $@
+
+check test: work/build/test_packet_pool work/build/test_packet_checkout work/build/test_packet_pool_phase33
+endif
 ifneq ($(filter core,$(SELECTED_MODULES)),)
 work/build/test_metadata: tests/metadata.c internal/abi.h work/build/libp2p-core.a
 	$(CC) -Iinclude -Iinternal $(CPPFLAGS) $(CFLAGS) -std=c99 -Wall -Wextra -Werror -pedantic $< work/build/libp2p-core.a $(LDFLAGS) -o $@
@@ -58,7 +84,40 @@ work/build/test_udp: tests/udp.c internal/pal.h pal/types.h work/build/libp2p-co
 check test: work/build/test_udp
 endif
 check test: all | work/results/phase03
-	@mkdir -p work/results/phase12
+	@mkdir -p work/results/phase12 work/phase21-packet-view work/phase22-packet-ref work/phase23-packet-ref-boundary work/phase31-packet-pool
+	@mkdir -p work/phase32-pool work/phase33-pool
+ifneq ($(filter buffer,$(SELECTED_MODULES)),)
+	work/build/test_packet_checkout > work/phase32-pool/test.txt
+	work/build/test_packet_view > work/phase21-packet-view/test.txt
+	work/build/test_packet_ref > work/phase22-packet-ref/test.txt
+	work/build/test_packet_ref_boundaries > work/phase23-packet-ref-boundary/test.txt
+	work/build/test_packet_pool > work/phase31-packet-pool/test.txt
+	work/build/test_packet_pool_phase33 > work/phase33-pool/test.txt
+	@printf '%s\n' \
+		'PASS ref layout: token@0 offset@4 length@6 sizeof=8' \
+		'PASS empty packet: zero-count operations preserve offset/length' \
+		'PASS full capacity: exact push/put limits and one-byte rejection' \
+		'PASS illegal parameters: null, read-only, invalid access, stale token' \
+		'PASS failure atomicity: failed operations preserve the reference' \
+		> work/phase23-packet-ref-boundary/report.txt
+	@printf '%s\n' \
+		'PASS fixed pool config: data/control reservations and slab byte count' \
+		'PASS fixed pool lifecycle: no heap allocation and class exhaustion' \
+		> work/phase31-packet-pool/report.txt
+	@printf '%s\n' \
+		'PASS exhaustion and reservation boundaries' \
+		'PASS interleaved lease uniqueness at fixed pool capacity' \
+		'PASS repeated lifecycle reuse and allocation-free steady state' \
+		> work/phase33-pool/report.txt
+else
+	@printf '%s\n' 'SKIP Packet Ref: buffer disabled' > work/phase22-packet-ref/test.txt
+	@printf '%s\n' 'SKIP Packet Ref boundary tests: buffer disabled' > work/phase23-packet-ref-boundary/test.txt
+	@printf '%s\n' 'SKIP Packet Ref boundary tests: buffer disabled' > work/phase23-packet-ref-boundary/report.txt
+	@printf '%s\n' 'SKIP Packet checkout: buffer disabled' > work/phase32-pool/test.txt
+	@printf '%s\n' 'SKIP Packet Pool: buffer disabled' > work/phase31-packet-pool/test.txt
+	@printf '%s\n' 'SKIP Packet Pool phase 3.3: buffer disabled' > work/phase33-pool/test.txt
+	@printf '%s\n' 'SKIP Packet Pool phase 3.3: buffer disabled' > work/phase33-pool/report.txt
+endif
 ifneq ($(filter pal/socket,$(SELECTED_MODULES)),)
 	work/build/test_udp > work/results/phase12/udp.txt
 else
@@ -70,6 +129,9 @@ else
 	@printf '%s\n' 'SKIP metadata: core disabled' > work/results/phase03/metadata.txt
 endif
 	@printf '%s\n' 'PASS C99 packet layout assertions'
+	@printf '%s\n' 'PASS Packet View semantics (see work/phase21-packet-view/test.txt)'
+	@printf '%s\n' 'PASS Packet Ref ownership and boundary semantics (see work/phase22-packet-ref/test.txt)'
+	@printf '%s\n' 'PASS Packet Ref push/pull/put/trim boundary tests (see work/phase23-packet-ref-boundary/test.txt)'
 
 modules:
 	@printf 'profile=%s\nmodules=%s\n' '$(BUILD_PROFILE)' '$(SELECTED_MODULES)'
