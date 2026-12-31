@@ -73,6 +73,13 @@ p2p_rc model_add(session_model *m, p2p_sid sid, uint32_t kind, model_path *out)
     return P2P_OK;
 }
 
+static void clear_plan(session_model *m, unsigned i)
+{
+    m->plans[i].payload = 0;
+    m->plans[i].budget = 0;
+    m->plans[i].remaining = 0;
+}
+
 p2p_rc model_select(session_model *m, p2p_sid sid, model_path *p, uint32_t *event)
 {
     unsigned i, j;
@@ -89,7 +96,7 @@ p2p_rc model_select(session_model *m, p2p_sid sid, model_path *p, uint32_t *even
     *event = s->state == P2P_CONNECTING ? P2P_EV_CONNECTED : P2P_EV_PATH_CHANGED;
     m->paths[j].handle.generation = ++m->last_generation;
     *p = s->active = m->paths[j].handle;
-    m->plans[i].budget = 0;
+    clear_plan(m, i);
     s->state = P2P_CONNECTED;
     return P2P_OK;
 }
@@ -115,7 +122,7 @@ p2p_rc model_remove(session_model *m, p2p_sid sid, model_path p, uint32_t *event
     release_path(m, j);
     if (s->active.id == p.id) {
         s->active = (model_path){0, 0};
-        m->plans[i].budget = 0;
+        clear_plan(m, i);
         s->state = P2P_RECOVERING;
         *event = P2P_EV_RECOVERING;
     }
@@ -146,7 +153,7 @@ p2p_rc model_close(session_model *m, p2p_sid sid, uint32_t *event)
     if (i == MODEL_SESSIONS) return P2P_NOT_FOUND;
     for (j = 0; j < MODEL_PATHS; ++j)
         if (m->paths[j].owner == sid) release_path(m, j);
-    m->plans[i].budget = 0;
+    clear_plan(m, i);
     m->sessions[i] = (model_session){0};
     *event = P2P_EV_CLOSED;
     return P2P_OK;

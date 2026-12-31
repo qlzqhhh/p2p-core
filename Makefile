@@ -22,6 +22,10 @@ endif
 SELECTED_MODULES := $(foreach m,$(MODULES),$(if $(filter 1,$(ENABLE_$(subst /,_,$(m)))),$(m),$(if $(filter 0,$(ENABLE_$(subst /,_,$(m)))),,$(if $(filter $(m),$(PROFILE_MODULES)),$(m)))))
 
 MODULE_SOURCES := $(foreach m,$(SELECTED_MODULES),$(wildcard $(m)/*.c))
+SESSION_ENABLED := $(and $(filter core,$(SELECTED_MODULES)),$(filter path,$(SELECTED_MODULES)))
+ifeq ($(SESSION_ENABLED),)
+MODULE_SOURCES := $(filter-out path/session_engine.c,$(MODULE_SOURCES))
+endif
 ENABLE_timer ?= 1
 TIMER_ENABLED := $(and $(filter 1,$(ENABLE_timer)),$(filter net,$(SELECTED_MODULES)),$(filter pal/clock,$(SELECTED_MODULES)),$(filter pal/poller,$(SELECTED_MODULES)))
 ifeq ($(TIMER_ENABLED),)
@@ -236,7 +240,14 @@ work/build/test_session_model: tests/session_model.c internal/session_model.h wo
 check test: work/build/test_session_model
 endif
 
-CHECK_DIRS := work/phase15-rdv work/phase14-plan work/phase13-session work/phase08-loopback work/phase07-poll work/phase06-engine work/phase21-packet-view work/phase22-packet-ref work/phase23-packet-ref-boundary \
+SESSION_TEST := $(and $(SESSION_ENABLED),$(TIMER_ENABLED))
+ifneq ($(SESSION_TEST),)
+work/build/test_session_engine: tests/session_engine.c internal/session_engine.h internal/session_model.h internal/engine.h work/build/libp2p-core.a
+	$(CC) -Iinclude -Iinternal $(CPPFLAGS) $(CFLAGS) -std=c99 -Wall -Wextra -Werror -pedantic $< work/build/libp2p-core.a $(LDFLAGS) -o $@
+check test: work/build/test_session_engine
+endif
+
+CHECK_DIRS := work/session-engine work/phase15-rdv work/phase14-plan work/phase13-session work/phase08-loopback work/phase07-poll work/phase06-engine work/phase21-packet-view work/phase22-packet-ref work/phase23-packet-ref-boundary \
               work/phase31-packet-pool work/phase32-pool work/phase33-pool work/phase41-reactor \
               work/phase42-timer work/phase43-reactor-timer
 OLD_RESULTS := work/phase43-reliability/test.txt work/build/test_reliability_phase43
@@ -244,6 +255,12 @@ OLD_RESULTS := work/phase43-reliability/test.txt work/build/test_reliability_pha
 check test: all | work/results/phase03
 	@rm -f $(OLD_RESULTS) $(addsuffix /test.txt,$(CHECK_DIRS)) $(addsuffix /report.txt,$(CHECK_DIRS))
 	@mkdir -p work/results/phase12 $(CHECK_DIRS)
+ifneq ($(SESSION_TEST),)
+	work/build/test_session_engine > work/session-engine/test.txt
+else
+	@rm -f work/build/test_session_engine
+	@printf '%s\n' 'SKIP Session engine: missing dependency' | tee work/session-engine/test.txt
+endif
 ifneq ($(RDV_ENABLED),)
 	work/build/test_rdv_loopback > work/phase15-rdv/test.txt
 else

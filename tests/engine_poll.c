@@ -73,6 +73,42 @@ static void fifo(p2p_t *a)
     CHECK(p2p_next_event_v1(a, &out, buf, &n) == P2P_AGAIN);
 }
 
+static void session_reserve(p2p_t *ctx)
+{
+    p2p_event_v1 e = {0}, out;
+    uint32_t i, head, n = 0;
+    e.type = P2P_EV_WRITABLE;
+    for (i = 0; i < ENGINE_EVENTS - 2; ++i) {
+        e.session = i + 1;
+        CHECK(p2p_engine_publish(ctx, &e, NULL) == P2P_OK);
+    }
+    e.session = 99;
+    e.type = P2P_EV_CONNECTED;
+    CHECK(p2p_engine_publish(ctx, &e, NULL) == P2P_OK);
+    head = ctx->head;
+    e.type = P2P_EV_CLOSED;
+    CHECK(p2p_engine_publish(ctx, &e, NULL) == P2P_AGAIN);
+    CHECK(ctx->head == head && ctx->count == ENGINE_EVENTS - 1);
+
+    /* Free one ordinary slot, retry across ring wrap, keep STOPPED reserved. */
+    CHECK(p2p_next_event_v1(ctx, &out, NULL, &n) == P2P_OK);
+    CHECK(out.type == P2P_EV_WRITABLE && out.session == 1);
+    CHECK(p2p_engine_publish(ctx, &e, NULL) == P2P_OK);
+    CHECK(ctx->count == ENGINE_EVENTS - 1);
+    CHECK(p2p_stop(ctx) == P2P_OK && p2p_poll(ctx, 0) == P2P_OK);
+    CHECK(ctx->count == ENGINE_EVENTS);
+    for (i = 1; i < ENGINE_EVENTS - 2; ++i) {
+        CHECK(p2p_next_event_v1(ctx, &out, NULL, &n) == P2P_OK);
+        CHECK(out.type == P2P_EV_WRITABLE && out.session == i + 1);
+    }
+    CHECK(p2p_next_event_v1(ctx, &out, NULL, &n) == P2P_OK);
+    CHECK(out.type == P2P_EV_CONNECTED && out.session == 99);
+    CHECK(p2p_next_event_v1(ctx, &out, NULL, &n) == P2P_OK);
+    CHECK(out.type == P2P_EV_CLOSED && out.session == 99);
+    expect(ctx, P2P_EV_STOPPED, P2P_OK);
+    CHECK(p2p_next_event_v1(ctx, &out, NULL, &n) == P2P_AGAIN);
+}
+
 static uint64_t now(void)
 {
     uint64_t t;
@@ -154,6 +190,7 @@ int main(void)
     fifo(a);
     p2p_destroy(a);
     expect(b, P2P_EV_STARTED, P2P_OK);
+    session_reserve(b);
     p2p_destroy(b);
     CHECK(!live);
     for (i = 0; i <= 4; ++i) {

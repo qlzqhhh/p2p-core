@@ -57,6 +57,31 @@ static void transitions(void)
     puts("PASS authorization, mode, ownership, switch, late failure, recovery and close");
 }
 
+static void cancel(void)
+{
+    session_model m = {0};
+    p2p_sid pending, connecting, fresh;
+    model_path old, current;
+    model_session s;
+    uint32_t ev;
+    CHECK(model_open(&m, P2P_AUTO, &pending) == P2P_OK);
+    CHECK(model_close(&m, pending, &ev) == P2P_OK && ev == P2P_EV_CLOSED);
+    CHECK(model_open(&m, P2P_AUTO, &connecting) == P2P_OK);
+    CHECK(model_authorize(&m, pending, true, true) == P2P_NOT_FOUND);
+    CHECK(model_authorize(&m, connecting, true, true) == P2P_OK);
+    CHECK(model_add(&m, connecting, P2P_DIRECT, &old) == P2P_OK);
+    CHECK(model_close(&m, connecting, &ev) == P2P_OK && ev == P2P_EV_CLOSED);
+    CHECK(model_open(&m, P2P_AUTO, &fresh) == P2P_OK);
+    CHECK(model_authorize(&m, fresh, true, true) == P2P_OK);
+    CHECK(model_add(&m, fresh, P2P_DIRECT, &current) == P2P_OK);
+    CHECK(model_select(&m, connecting, &old, &ev) == P2P_NOT_FOUND && !ev);
+    CHECK(model_select(&m, fresh, &old, &ev) == P2P_NOT_FOUND && !ev);
+    CHECK(model_close(&m, connecting, &ev) == P2P_NOT_FOUND && !ev);
+    CHECK(model_snapshot(&m, fresh, &s) == P2P_OK && s.state == P2P_CONNECTING);
+    CHECK(model_select(&m, fresh, &current, &ev) == P2P_OK && ev == P2P_EV_CONNECTED);
+    puts("PASS cancellation and late results after slot reuse");
+}
+
 static void limits(void)
 {
     session_model m = {0};
@@ -131,6 +156,7 @@ static void plans(void)
     CHECK(model_select(&m, sid, &a, &ev) == P2P_OK);
     CHECK(model_plan_bind(&m, sid, 1, 1, &p) == P2P_OK);
     CHECK(model_close(&m, sid, &ev) == P2P_OK);
+    CHECK(!m.plans[p.slot].remaining && !m.plans[p.slot].payload && !m.plans[p.slot].budget);
     CHECK(model_open(&m, P2P_AUTO, &sid) == P2P_OK);
     CHECK(model_plan_take(&m, &p, 1) == P2P_STATE);
     puts("PASS active plan: limits, shared credits, switch-back, removal and slot reuse");
@@ -138,6 +164,7 @@ static void plans(void)
 
 int main(void)
 {
+    cancel();
     plans();
     transitions();
     limits();

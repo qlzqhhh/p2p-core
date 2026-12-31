@@ -42,14 +42,26 @@ work/build/test_engine
 check "$base $pal" BUILD_PROFILE=tiny
 test ! -d work/build/security
 test ! -d work/build/servers
-check "$base session_model.o standard_probe.o $pal" BUILD_PROFILE=standard
-run work/build/test_session_model BUILD_PROFILE=standard
+sessions='session_engine.o session_model.o'
+check "$base $sessions standard_probe.o $pal" BUILD_PROFILE=standard
+run work/build/test_session_model work/build/test_session_engine BUILD_PROFILE=standard
 work/build/test_session_model
+work/build/test_session_engine
 test ! -d work/build/servers
-check "$base session_model.o standard_probe.o $pal full_probe.o" BUILD_PROFILE=full
-check "$base session_model.o standard_probe.o $pal" BUILD_PROFILE=full ENABLE_servers_stun=0
+check "$base $sessions standard_probe.o $pal full_probe.o" BUILD_PROFILE=full
+check "$base $sessions standard_probe.o $pal" BUILD_PROFILE=full ENABLE_servers_stun=0
 check "$base standard_probe.o $pal" BUILD_PROFILE=standard ENABLE_path=0
-check "$base session_model.o $pal" BUILD_PROFILE=tiny ENABLE_path=1
+check "$base $sessions $pal" BUILD_PROFILE=tiny ENABLE_path=1
+run work/build/test_session_model BUILD_PROFILE=tiny ENABLE_core=0 ENABLE_path=1
+work/build/test_session_model
+"$AR" t "$archive" > members
+test "$(tr '\n' ' ' < members)" = "packet_ref.o packet_view.o session_model.o $pal "
+run work/build/test_session_model BUILD_PROFILE=standard ENABLE_core=0 ENABLE_security=0 ENABLE_buffer=0 \
+    ENABLE_pal_socket=0 ENABLE_pal_clock=0 ENABLE_pal_poller=0 ENABLE_net=0
+work/build/test_session_model
+"$AR" t "$archive" > members
+test "$(tr '\n' ' ' < members)" = 'session_model.o '
+printf '%s\n' 'PASS path model without core or wait backend'
 check "$base $pal full_probe.o" BUILD_PROFILE=tiny ENABLE_servers_stun=1
 check "$base $pal" BUILD_PROFILE=tiny
 check "$base monotonic_posix.o reactor_poll.o timer.o" BUILD_PROFILE=tiny ENABLE_pal_socket=0

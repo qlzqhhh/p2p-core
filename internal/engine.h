@@ -19,6 +19,9 @@ struct p2p_engine {
     reactor_timer_event deadlines[ENGINE_TIMERS];
     /* Internal adapters only: bounded nonblocking work, no recursive poll
      * or destroy. Waitset borrows handles; adapter owns and closes them. */
+    /* One independent, owner-thread cleanup hook. No reentrancy. */
+    void *teardown_arg;
+    void (*teardown)(void *);
     void *adapter;
     p2p_rc (*ready)(p2p_t *, const pal_event *);
     p2p_rc (*expired)(p2p_t *, const reactor_timer_event *);

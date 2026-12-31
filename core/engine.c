@@ -55,6 +55,15 @@ P2P_API p2p_rc P2P_CALL p2p_stop(p2p_t *ctx)
     }
 }
 
+static void teardown(p2p_t *ctx)
+{
+    void (*cleanup)(void *) = ctx->teardown;
+    void *arg = ctx->teardown_arg;
+    ctx->teardown = NULL;
+    ctx->teardown_arg = NULL;
+    if (cleanup) cleanup(arg);
+}
+
 uint32_t p2p_engine_step(p2p_t *ctx)
 {
     switch (ctx->state) {
@@ -63,6 +72,7 @@ uint32_t p2p_engine_step(p2p_t *ctx)
         return P2P_EV_STARTED;
     case P2P_STOPPING:
         ctx->state = P2P_STOPPED;
+        teardown(ctx);
         return P2P_EV_STOPPED;
     default:
         return 0;
@@ -72,6 +82,7 @@ uint32_t p2p_engine_step(p2p_t *ctx)
 P2P_API void P2P_CALL p2p_destroy(p2p_t *ctx)
 {
     if (ctx) {
+        teardown(ctx);
         p2p_engine_loop_close(ctx);
         p2p_engine_free(ctx);
     }
