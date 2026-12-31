@@ -15,7 +15,7 @@ make modules BUILD_PROFILE=standard
 CC=gcc sh tests/acceptance.sh standard
 ```
 
-Standard 的 08、13–15、`session-engine`、`dual-loopback` 和 `process-{frame,node,loopback}` 九组均应 PASS；默认 Tiny 只运行其中的 08。另查 `work/results/phase12/udp_endpoint.txt`：Standard 应 PASS，默认 Tiny 应 SKIP。见[构建开关](docs/build_profiles.md)与[验收命令](docs/acceptance.md)。Linux x86_64 Tiny Engine 为 10296 B，含等待后端固定堆为 10416 B；Standard/Full 为 34264/34648 B。完整资源边界与基准结果见[交接](docs/IMPLEMENTATION_STATUS.md)。本机验收矩阵 **8/8 通过**。已核实的远端 CI：[S4 b37f606 · 52902166537](https://github.com/qlzqhhh/p2p-core/actions/runs/52902166537)、[P1-A eeda121 · 52904181433](https://github.com/qlzqhhh/p2p-core/actions/runs/52904181433) 均成功；本轮改动尚待提交后远端验证。
+Standard 的 08、13–15、`session-engine`、`dual-loopback` 和 `process-{frame,node,loopback}` 九组均应 PASS；默认 Tiny 只运行其中的 08。另查 `work/results/phase12/udp_endpoint.txt`：Standard 应 PASS，默认 Tiny 应 SKIP。见[构建开关](docs/build_profiles.md)与[验收命令](docs/acceptance.md)。Linux x86_64 Tiny Engine 为 10296 B，含等待后端固定堆为 10416 B；Standard/Full 为 34264/34648 B。完整资源边界与基准结果见[交接](docs/IMPLEMENTATION_STATUS.md)。本机验收矩阵 **8/8 通过**。已核实的远端 CI：[Tiny 预算和微基准 bcb1c77 · 52918409176](https://github.com/qlzqhhh/p2p-core/actions/runs/52918409176) 八格全通过。
 
 **S4.4 双机未测**：没有获授权的双机隔离环境。下一步让内部路由可配置每代发送尝试预算；当前固定为 65,535 次。
 

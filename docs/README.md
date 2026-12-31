@@ -4,7 +4,7 @@
 
 ## 构建、验证与测量
 
-- [项目入口](../README.md) · [档位、裁剪与安装](build_profiles.md) · [本地验收与 CI 配置](acceptance.md)。本机验收矩阵 **8/8 通过**。已核实的远端 CI：[S4 b37f606 · 52902166537](https://github.com/qlzqhhh/p2p-core/actions/runs/52902166537)、[P1-A eeda121 · 52904181433](https://github.com/qlzqhhh/p2p-core/actions/runs/52904181433) 均成功，不代表后续端点改动已通过远端 CI。
+- [项目入口](../README.md) · [档位、裁剪与安装](build_profiles.md) · [本地验收与 CI 配置](acceptance.md)。本机验收矩阵 **8/8 通过**。已核实远端 CI：[S4 b37f606 · 52902166537](https://github.com/qlzqhhh/p2p-core/actions/runs/52902166537)、[P1-A eeda121 · 52904181433](https://github.com/qlzqhhh/p2p-core/actions/runs/52904181433)、[Tiny 预算与微基准 bcb1c77 · 52918409176](https://github.com/qlzqhhh/p2p-core/actions/runs/52918409176) 均成功。
 - [S4/P0 对称帧、多 Peer 与迁移](process_loopback.md)：库内端点和 Peer 表供测试节点复用，仅本机回环；[S4.4 双机前置条件](acceptance.md)尚未满足。
 - [Packet Pool 实测](packet_pool_benchmark.md)：05b 保留扫描，另提供按 DATA/CONTROL 分离的 FIFO；比较不同占用率下的获取和归还成本。
 - [分层实测](layer_benchmark.md)：本机回环 B0–B5，启用 path 时追加 B6 发送准入。与[计划回环](../tests/plan_loopback.c)、[内存 RDV](../tests/rdv_loopback.c) 一样，不能据此宣称完成端到端 SDK。
