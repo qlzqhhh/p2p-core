@@ -4,8 +4,8 @@
 
 | 档位 | 模块选择 | 默认测试差异 |
 |---|---|---|
-| `tiny`（默认） | core、buffer、data、pal/clock、pal/memory、pal/socket、pal/poller、net | 08 回环；13–15 跳过；分层基准到 B5 |
-| `standard` | 在 Tiny 上增加 codec、candidate/stun、traversal、path、transport、protocol、security、pal/interface、pal/random、rdv、relay | 08、13、14、15；分层基准到 B6 |
+| `tiny`（默认） | core、buffer、data、pal/clock、pal/memory、pal/socket、pal/poller、net | 08 回环；13–15、session-engine、dual-loopback 跳过；分层基准到 B5 |
+| `standard` | 在 Tiny 上增加 codec、candidate/stun、traversal、path、transport、protocol、security、pal/interface、pal/random、rdv、relay | 08、13、14、15、session-engine、dual-loopback；分层基准到 B6 |
 | `full` | 在 Standard 上增加 servers/rdv、servers/relay、servers/stun、nal、ncm、nd | 当前与 Standard 相同，不表示服务可用 |
 
 ## 选择和安装
@@ -23,7 +23,7 @@ make install BUILD_PROFILE=standard PREFIX=/usr DESTDIR="$PWD/work/tmp/stage"
 
 ## 依赖与结果判读
 
-`make check` 与 `make test` 等价。按下表判断 `work/phase<阶段>/test.txt` 应为 PASS 还是 SKIP。关闭依赖不会自动把模块加回。
+`make check` 与 `make test` 等价。编号阶段查 `work/phase<阶段>/test.txt`，无编号测试查 `work/<名称>/test.txt`，按下表判断结果 应为 PASS 还是 SKIP。关闭依赖不会自动把模块加回。
 
 | 阶段 | 必要条件 | 验证边界 |
 |---|---|---|
@@ -31,6 +31,8 @@ make install BUILD_PROFILE=standard PREFIX=/usr DESTDIR="$PWD/work/tmp/stage"
 | `08-loopback` | 等待后端 + core、buffer、pal/socket | 两个测试节点、本机 IPv4 UDP |
 | `13-session` | path | [Session/Path 模型](../tests/session_model.c) 不依赖 Engine 或 PAL |
 | `14-plan` | 08 的条件 + path | [本地发送准入](../tests/plan_loopback.c)，不含接收端会话绑定 |
+| `session-engine` | core + path + 等待后端 | [S1 集成测试](../tests/session_engine.c) 不需要 buffer 或 UDP；库内 `path/session_engine.c` 只要求 core + path，不要求等待后端 |
+| `dual-loopback` | 08 的条件 + path | [S2/S3 双路径夹具](../tests/dual_loopback.c)，无需 rdv，不归档入库 |
 | `15-rdv` | 08 的条件 + rdv | [内存候选交换与 UDP 回显](../tests/rdv_loopback.c)，不依赖 path，rdv 开关不是服务实现 |
 
 `make verify` 在 check 之外执行[前端检查](../tests/verify.sh)和[构建隔离测试](../tests/profiles.sh)。[完整验收](acceptance.md)中的 `trimmed` 是连续切换配置的脚本任务，不是第四种 `BUILD_PROFILE`。它会在同一目录反复更新结果，须保留日志才能回看每次切换。

@@ -18,4 +18,6 @@ done
 
 切换编译器或编译参数前须清理。裁剪任务刻意在同一目录连续 `make check`，检查关闭 rdv、path、buffer、core、pal/socket、timer、pal/clock、pal/poller 或 net 时哪些测试必须跳过，最后在 Tiny 显式启用 path、rdv，验证恢复。Standard 和 Full 默认运行 `tests/rdv_loopback.c`，结果位于 `work/phase15-rdv/test.txt`。它使用内存夹具和本地 UDP，不依赖 path，也不是生产 RDV 服务或鉴权协议。
 
+核对每个任务末尾的 `PASS acceptance:`，并保留各格日志。Standard/Full 的 `work/session-engine/test.txt` 和 `work/dual-loopback/test.txt` 均应 PASS；后者必须同时包含 `endpoint TX plans:`、`session RX:`、`two PAL UDP round trips`、`stable sid,` 四项 PASS。Tiny 默认两组均 SKIP。裁剪 buffer 或 pal/socket 时前者仍 PASS，后者 SKIP；裁剪 core、path 或等待依赖时两者均 SKIP。脚本还检查跳过时没有残留的对应测试二进制。
+
 `make bench`（UDP）、`make bench-packet-pool` 和 `make BUILD_PROFILE=standard bench-layers` 均需单独执行，不参与 `check`、`verify` 或 CI 通过条件。UDP 和分层报告还需 Python 3。`make clean` 清理上述报告和二进制。

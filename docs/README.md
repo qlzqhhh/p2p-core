@@ -4,7 +4,7 @@
 
 ## 构建、验证与测量
 
-- [项目入口](../README.md) · [档位、裁剪与安装](build_profiles.md) · [本地验收与 CI 配置](acceptance.md)。[验收脚本](../tests/acceptance.sh) 本地 8/8 通过，不代表远端执行记录。
+- [项目入口](../README.md) · [档位、裁剪与安装](build_profiles.md) · [本地验收与 CI 配置](acceptance.md)。[验收脚本](../tests/acceptance.sh) 本地 8/8 通过；[S3 远端 CI](https://github.com/qlzqhhh/p2p-core/actions/runs/52887445675) 成功。
 - [Packet Pool 实测](packet_pool_benchmark.md)：05b 保留扫描，另提供按 DATA/CONTROL 分离的 FIFO；比较不同占用率下的获取和归还成本。
 - [分层实测](layer_benchmark.md)：本机回环 B0–B5，启用 path 时追加 B6 发送准入。与[计划回环](../tests/plan_loopback.c)、[内存 RDV](../tests/rdv_loopback.c) 一样，不能据此宣称完成端到端 SDK。
 - [布局断言](../tests/packet_layout.c) · [前端检查脚本](../tests/verify.sh) · [历史输出](../tests/results.txt)。11 个目标只验证前端，不等于目标机链接、运行或网络互通。
@@ -13,7 +13,7 @@
 
 | 设计资料 | 当前对应范围 |
 |---|---|
-| [架构 v1.3](ARCHITECTURE.md) | 第 1、2 节给出约束，第 3 节划分职责；附录是设计快照。当前仅有最小 Engine 和[独立会话模型](../internal/session_model.h)，没有完整 SDK 或四角色服务。 |
+| [架构 v1.3](ARCHITECTURE.md) | 第 1、2 节给出约束，第 3 节划分职责；附录是设计快照。已有 Engine、[会话模型](../internal/session_model.h)和[内部事件适配器](session_integration.md)，双路径收发仍是测试夹具，没有完整 SDK 或四角色服务。 |
 | [Packet 合同](packet_contract_v1.md) | View 只描述访问区间，Ref 是 8 字节池内引用；固定池和租约已实现。异步持有、完整快速路径和高级 SDK 缓冲接口不能由此推出。 |
 | [I/O 合同](io_contract_v1.md) | 现有 POSIX 非阻塞 UDP 和 poll 就绪后端；Completion、IOCP、APC 与宿主驱动仍是设计边界。 |
 | [Web 边界](web_boundary_v1.md) | WebAssembly、浏览器 Transport 和宿主事件需独立设计与构建，尚无浏览器实现。 |
