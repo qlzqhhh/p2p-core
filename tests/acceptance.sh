@@ -44,6 +44,16 @@ process_checks() {
 }
 loopbacks() {
     process_checks "$6" "$7"
+    # Same dependencies as plan loopback plus data, independent of codec.
+    endpoint=${8:-$3}
+    grep -q "^$endpoint UDP endpoint:" work/results/phase12/udp_endpoint.txt
+    if [ "$endpoint" = PASS ]; then
+        test -x work/build/test_udp_endpoint
+        ar t work/build/libp2p-core.a | grep -Fx udp_endpoint.o
+    else
+        test ! -e work/build/test_udp_endpoint
+        if ar t work/build/libp2p-core.a | grep -Fx udp_endpoint.o; then exit 1; fi
+    fi
     expect phase08-loopback "$1"
     expect phase13-session "$2"
     expect phase14-plan "$3"
@@ -82,6 +92,8 @@ case ${1-} in
         # Change selections without cleaning to detect stale results/binaries.
         run check BUILD_PROFILE=standard ENABLE_rdv=0
         loopbacks PASS PASS PASS SKIP PASS PASS PASS
+        run check BUILD_PROFILE=standard ENABLE_data=0
+        loopbacks PASS PASS PASS PASS PASS PASS SKIP SKIP
         run check BUILD_PROFILE=standard ENABLE_codec=0
         loopbacks PASS PASS PASS PASS PASS SKIP SKIP
         run check BUILD_PROFILE=standard ENABLE_path=0

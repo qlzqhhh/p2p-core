@@ -12,6 +12,10 @@ typedef struct {
 } session_engine;
 
 p2p_rc session_engine_bind(session_engine *, p2p_t *);
+/* Atomically open (zero plan) or alternate a configured direct route and
+ * publish the new selection. Both handles are unchanged on failure. */
+p2p_rc session_engine_direct(session_engine *, active_data_plan *, model_path *alternate,
+                             uint16_t max_payload);
 p2p_rc session_engine_open(session_engine *, uint32_t mode, p2p_sid *out);
 p2p_rc session_engine_authorize(session_engine *, p2p_sid, bool allowed, bool verified);
 p2p_rc session_engine_add(session_engine *, p2p_sid, uint32_t kind, model_path *out);

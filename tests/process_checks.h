@@ -36,7 +36,7 @@ static void receive_peer(process_node *n, uint64_t id, uint8_t kind, uint32_t se
     LOOP_CHECK(process_node_next(n, &e, &meta, buf, &bytes) == P2P_OK);
     LOOP_CHECK(e.type == P2P_EV_DATA && e.status == P2P_OK);
     LOOP_CHECK(p && e.session == p->plan.sid && e.path == p->plan.path.id);
-    LOOP_CHECK(meta.association == id && meta.generation == p->binding.generation);
+    LOOP_CHECK(meta.association == id && meta.generation == p->generation);
     LOOP_CHECK(meta.sequence == seq && meta.kind == kind);
     LOOP_CHECK(bytes == size && e.payload_bytes == size && !memcmp(buf, expected, size));
     LOOP_CHECK(process_node_next(n, &e, NULL, buf, &bytes) == P2P_AGAIN);

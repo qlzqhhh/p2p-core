@@ -33,7 +33,7 @@ static void route(process_node *n, uint16_t port)
 
 static counts check(process_node *n, unsigned before, unsigned after)
 {
-    process_peer *p = &n->peers[0];
+    process_peer *p = &n->table.peers[0];
     LOOP_CHECK(!n->rejected && p->sent == after && p->received == after);
     return (counts){p->sent - before, p->received - before};
 }
@@ -60,13 +60,13 @@ static void run(unsigned size, bool split)
         close(pid ? fd[1] : fd[0]);
         local = pid ? &a : &b;
         LOOP_CHECK(process_node_start(local) == P2P_OK);
-        LOOP_CHECK(write(channel, &local->addr.port, sizeof port) == sizeof port);
+        LOOP_CHECK(write(channel, &local->active.addr.port, sizeof port) == sizeof port);
         LOOP_CHECK(read(channel, &port, sizeof port) == sizeof port);
         route(local, port);
     } else {
         LOOP_CHECK(process_node_start(&a) == P2P_OK && process_node_start(&b) == P2P_OK);
-        route(&a, b.addr.port);
-        route(&b, a.addr.port);
+        route(&a, b.active.addr.port);
+        route(&b, a.active.addr.port);
     }
     requester = !split || pid > 0;
     responder = !split || pid == 0;

@@ -21,6 +21,8 @@ typedef struct {
 
 /* Returns bytes written, or zero without modifying dst. */
 size_t process_encode(uint8_t *dst, size_t capacity, const process_frame *frame);
+/* Planned TX only: validated frame, PROCESS_HEADER + length bytes available. */
+size_t process_write(uint8_t *dst, const process_frame *frame);
 /* Format only. Success borrows src; failure leaves out unchanged. */
 bool process_decode(const uint8_t *src, size_t bytes, process_frame *out);
 

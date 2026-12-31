@@ -180,7 +180,7 @@ p2p_rc model_plan_bind(session_model *m, p2p_sid sid, uint32_t max_payload,
     return P2P_OK;
 }
 
-static p2p_rc current_plan(const session_model *m, const active_data_plan *p)
+p2p_rc model_plan_check(const session_model *m, const active_data_plan *p)
 {
     const model_session *s;
     unsigned i;
@@ -196,7 +196,7 @@ static p2p_rc current_plan(const session_model *m, const active_data_plan *p)
 
 p2p_rc model_plan_take(session_model *m, const active_data_plan *p, uint32_t bytes)
 {
-    p2p_rc rc = current_plan(m, p);
+    p2p_rc rc = model_plan_check(m, p);
     if (rc != P2P_OK) return rc;
     if (bytes > p->max_payload) return P2P_TOO_LARGE;
     if (!m->plans[p->slot].remaining) return P2P_AGAIN;
@@ -206,7 +206,7 @@ p2p_rc model_plan_take(session_model *m, const active_data_plan *p, uint32_t byt
 
 p2p_rc model_plan_refill(session_model *m, const active_data_plan *p)
 {
-    p2p_rc rc = current_plan(m, p);
+    p2p_rc rc = model_plan_check(m, p);
     if (rc != P2P_OK) return rc;
     m->plans[p->slot].remaining = p->budget;
     return P2P_OK;

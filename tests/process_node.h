@@ -2,19 +2,12 @@
 #define TEST_PROCESS_NODE_H
 
 #include "engine.h"
-#include "packet_ref_internal.h"
+#include "udp_endpoint.h"
 #include "process_frame.h"
-#include "session_engine.h"
 
 enum { PROCESS_DATA = 2, PROCESS_SLOTS = PROCESS_DATA + 1 };
 
-typedef struct {
-    process_binding binding;
-    pal_addr allowed;
-    active_data_plan plan;
-    model_path alternate;
-    unsigned sent, received;
-} process_peer;
+typedef data_peer process_peer;
 
 typedef struct {
     uint64_t association, generation;
@@ -26,12 +19,9 @@ typedef struct {
  * socket. Only the owner configures routes; received packets never do. */
 typedef struct {
     p2p_t *ctx;
-    session_engine session;
-    pal_socket socket, parked;
-    pal_addr addr, parked_addr;
-    process_peer peers[MODEL_SESSIONS];
-    uint64_t retired_epoch; /* New associations must exceed all retired epochs. */
-    unsigned count, rejected;
+    peer_table table;
+    udp_endpoint active, parked;
+    unsigned rejected;
     process_meta meta[ENGINE_EVENTS]; /* Same FIFO indices as Engine DATA. */
     p2p_packet_pool_v1 pool;
     uint8_t slab[PROCESS_MAX_FRAME * PROCESS_SLOTS], used[PROCESS_SLOTS];

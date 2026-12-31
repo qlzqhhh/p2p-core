@@ -56,6 +56,8 @@ typedef struct {
 
 p2p_rc model_plan_bind(session_model *, p2p_sid, uint32_t max_payload,
                        uint32_t budget, active_data_plan *out);
+/* Read-only validation of the published plan, independent of TX credits. */
+p2p_rc model_plan_check(const session_model *, const active_data_plan *);
 /* One credit per admitted TX attempt, even on later transport failure. */
 p2p_rc model_plan_take(session_model *, const active_data_plan *, uint32_t bytes);
 p2p_rc model_plan_refill(session_model *, const active_data_plan *);

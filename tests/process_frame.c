@@ -29,6 +29,11 @@ size_t process_encode(uint8_t *dst, size_t capacity, const process_frame *f)
     if (!dst || !f || !valid(f) || (!f->payload && f->length) ||
         capacity < PROCESS_HEADER + f->length) return 0;
 
+    return process_write(dst, f);
+}
+
+size_t process_write(uint8_t *dst, const process_frame *f)
+{
     if (f->length) memmove(dst + PROCESS_HEADER, f->payload, f->length);
     dst[0] = VERSION;
     dst[1] = f->kind;

@@ -45,7 +45,7 @@ static int no_reply(process_node *n, unsigned side, int out, int in)
         LOOP_CHECK(process_node_next(n, &e, &meta, &byte, &bytes) == P2P_OK);
         LOOP_CHECK(e.type == P2P_EV_DATA && meta.kind == PROCESS_REQUEST &&
                    meta.sequence == 91 && meta.association == association &&
-                   bytes == 1 && byte == 7 && !n->peers[0].sent);
+                   bytes == 1 && byte == 7 && !n->table.peers[0].sent);
         exchange(out, in, &ack, &ack, 1);
         LOOP_CHECK(ack == 1);
         return EXIT_SUCCESS;
@@ -59,16 +59,21 @@ static int no_reply(process_node *n, unsigned side, int out, int in)
         LOOP_CHECK(process_node_next(n, &e, NULL, &byte, &bytes) == P2P_AGAIN);
         LOOP_CHECK(pal_monotonic_ms(&now) == P2P_OK);
     } while (now < deadline);
-    LOOP_CHECK(!n->peers[0].received && !n->rejected);
+    LOOP_CHECK(!n->table.peers[0].received && !n->rejected);
     LOOP_CHECK(write(out, &ack, 1) == 1);
     return NO_RESPONSE;
+}
+
+static process_local local_handles(const process_peer *peer)
+{
+    return (process_local){peer->plan.sid, peer->plan.path.id, peer->plan.path.generation};
 }
 
 /* Assertion barrier only. Neither endpoint uses remote handles to route. */
 static void selected(process_peer *peer, int out, int in)
 {
-    process_local other;
-    exchange(out, in, &peer->binding.local, &other, sizeof other);
+    process_local mine = local_handles(peer), other;
+    exchange(out, in, &mine, &other, sizeof other);
     LOOP_CHECK(other.sid != peer->plan.sid && other.path != peer->plan.path.id &&
                other.generation != peer->plan.path.generation);
 }
@@ -84,28 +89,28 @@ static void migrate(process_node *n, unsigned step, unsigned side, int out, int 
     process_peer *peer = process_node_peer(n, association);
     model_path old = peer->plan.path;
     model_session current;
-    uint16_t port, local = n->addr.port;
+    uint16_t port, local = n->active.addr.port;
     /* Leave one genuine old-epoch request queued on each A. No poll until
      * both endpoints have sent it and announced their next bound ports. */
     if (step == 1)
         LOOP_CHECK(process_node_send(n, association, PROCESS_REQUEST, 99, NULL, 0) == P2P_OK);
     process_node_switch_socket(n);
-    exchange(out, in, &n->addr.port, &port, sizeof port);
-    LOOP_CHECK(n->addr.port != local && (port == remote_a) == (step == 2));
+    exchange(out, in, &n->active.addr.port, &port, sizeof port);
+    LOOP_CHECK(n->active.addr.port != local && (port == remote_a) == (step == 2));
     /* B is listening, but the second endpoint still selects A. Consume the
      * early request before installing B, not after the selection barrier. */
     if (step == 1 && side) {
         rejected(n, 1);
-        LOOP_CHECK(peer->allowed.port == remote_a && peer->binding.generation == FIRST_EPOCH);
+        LOOP_CHECK(peer->allowed.port == remote_a && peer->generation == FIRST_EPOCH);
     }
     LOOP_CHECK(process_node_route(n, association, FIRST_EPOCH + step, port) == P2P_OK);
     control(n, P2P_EV_PATH_CHANGED);
-    LOOP_CHECK(n->count == 1 && peer->plan.sid == first.sid &&
+    LOOP_CHECK(n->table.count == 1 && peer->plan.sid == first.sid &&
                peer->plan.path.id != old.id && peer->plan.path.generation > old.generation);
-    LOOP_CHECK(model_snapshot(&n->session.model, first.sid, &current) == P2P_OK &&
+    LOOP_CHECK(model_snapshot(&n->table.session.model, first.sid, &current) == P2P_OK &&
                current.state == P2P_CONNECTED && current.active.id == peer->plan.path.id &&
                current.active.generation == peer->plan.path.generation &&
-               peer->allowed.port == port && peer->binding.generation == FIRST_EPOCH + step);
+               peer->allowed.port == port && peer->generation == FIRST_EPOCH + step);
     if (step == 2) {
         LOOP_CHECK(peer->plan.path.id == first.path);
         rejected(n, 2);
@@ -117,7 +122,7 @@ static void migrate(process_node *n, unsigned step, unsigned side, int out, int 
         uint8_t buf[PROCESS_HEADER];
         process_frame f = {association + 1, FIRST_EPOCH + step, 3, PROCESS_REQUEST, NULL, 0};
         LOOP_CHECK(process_encode(buf, sizeof buf, &f) == sizeof buf);
-        LOOP_CHECK(pal_udp_send(NULL, n->socket, &peer->allowed, buf, sizeof buf) == P2P_OK);
+        LOOP_CHECK(pal_udp_send(NULL, n->active.socket, &peer->allowed, buf, sizeof buf) == P2P_OK);
     }
     selected(peer, out, in);
 }
@@ -135,7 +140,7 @@ static int endpoint(enum scenario mode, unsigned side, int out, int in)
         if (side) {
             LOOP_CHECK(read(in, &port, sizeof port) == sizeof port && port);
         } else {
-            LOOP_CHECK(write(out, &n.addr.port, sizeof port) == sizeof port);
+            LOOP_CHECK(write(out, &n.active.addr.port, sizeof port) == sizeof port);
             LOOP_CHECK(read(in, &port, sizeof port) == 0);
         }
         process_node_finish(&n);
@@ -147,14 +152,14 @@ static int endpoint(enum scenario mode, unsigned side, int out, int in)
         LOOP_CHECK(process_node_route(&n, association, 1, port) == P2P_OK);
         process_node_finish(&n);
         LOOP_CHECK(process_node_start(&n) == P2P_OK);
-        LOOP_CHECK(write(out, &n.addr.port, sizeof port) == sizeof port);
+        LOOP_CHECK(write(out, &n.active.addr.port, sizeof port) == sizeof port);
     } else {
-        exchange(out, in, &n.addr.port, &port, sizeof port);
+        exchange(out, in, &n.active.addr.port, &port, sizeof port);
     }
     LOOP_CHECK(process_node_route(&n, association, FIRST_EPOCH, port) == P2P_OK);
     control(&n, P2P_EV_CONNECTED);
     peer = process_node_peer(&n, association);
-    first = peer->binding.local;
+    first = local_handles(peer);
     selected(peer, out, in);
     if (mode == STALLED) {
         /* WUNTRACED proves both endpoints reached this point before the

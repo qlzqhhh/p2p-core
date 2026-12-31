@@ -3,7 +3,7 @@ set -eu
 # Exercise the actual Makefile without putting probe sources in module trees.
 fixture=$(mktemp -d "$TMPDIR/profiles.XXXXXX")
 trap 'rm -rf "$fixture"' EXIT
-cp -R Makefile core buffer include internal pal net path tests "$fixture/"
+cp -R Makefile core buffer data include internal pal net path tests "$fixture/"
 cd "$fixture"
 mkdir -p security servers/stun
 printf '%s\n' 'int standard_probe;' > security/standard_probe.c
@@ -42,7 +42,9 @@ work/build/test_engine
 check "$base $pal" BUILD_PROFILE=tiny
 test ! -d work/build/security
 test ! -d work/build/servers
-sessions='session_engine.o session_model.o'
+sessions='peer_table.o udp_endpoint.o session_engine.o session_model.o'
+check "$base session_engine.o session_model.o standard_probe.o $pal" BUILD_PROFILE=standard ENABLE_data=0
+check "$base $sessions standard_probe.o $pal" BUILD_PROFILE=standard ENABLE_codec=0
 check "$base $sessions standard_probe.o $pal" BUILD_PROFILE=standard
 run work/build/test_session_model work/build/test_session_engine BUILD_PROFILE=standard
 work/build/test_session_model
@@ -67,9 +69,11 @@ check "$base $pal" BUILD_PROFILE=tiny
 check "$base monotonic_posix.o reactor_poll.o timer.o" BUILD_PROFILE=tiny ENABLE_pal_socket=0
 check "$core_objects $pal" BUILD_PROFILE=tiny ENABLE_buffer=0
 check "$base monotonic_posix.o reactor_poll.o udp_posix.o" BUILD_PROFILE=tiny ENABLE_timer=0
-for missing in pal_poller pal_clock net; do
+for missing in pal_poller pal_clock net pal_socket timer buffer; do
     run work/build/test_engine_poll BUILD_PROFILE=standard "ENABLE_$missing=0"
     work/build/test_engine_poll
+    "$AR" t "$archive" > members
+    if grep -Fxq udp_endpoint.o members; then exit 1; fi
 done
 check "$base $pal" BUILD_PROFILE=tiny
 rm -rf stage

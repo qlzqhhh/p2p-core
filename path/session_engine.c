@@ -45,6 +45,42 @@ static p2p_rc commit(session_engine *a, const session_model *next, uint32_t type
     return P2P_OK;
 }
 
+p2p_rc session_engine_direct(session_engine *a, active_data_plan *plan,
+                             model_path *alternate, uint16_t max_payload)
+{
+    session_model next;
+    active_data_plan bound;
+    model_path path, spare;
+    p2p_sid sid;
+    uint32_t type;
+    p2p_rc rc = begin(a, &next);
+    if (rc != P2P_OK) return rc;
+    if (!plan || !alternate || !max_payload) return P2P_INVALID;
+    sid = plan->sid;
+    if (!sid) {
+        rc = model_open(&next, P2P_DIRECT_ONLY, &sid);
+        if (rc == P2P_OK) rc = model_authorize(&next, sid, true, true);
+        if (rc == P2P_OK) rc = model_add(&next, sid, P2P_DIRECT, &path);
+        if (rc == P2P_OK) rc = model_add(&next, sid, P2P_DIRECT, &spare);
+        if (rc != P2P_OK) return rc;
+    } else {
+        /* Even a remote-only change must invalidate every old plan. */
+        if (plan->owner != &a->model) return P2P_STATE;
+        path = *alternate;
+        spare = plan->path;
+    }
+    rc = model_select(&next, sid, &path, &type);
+    if (rc != P2P_OK) return rc;
+    if (!type) return P2P_STATE;
+    rc = model_plan_bind(&next, sid, max_payload, UINT16_MAX, &bound);
+    if (rc == P2P_OK) rc = commit(a, &next, type, sid, path.id);
+    if (rc != P2P_OK) return rc;
+    bound.owner = &a->model;
+    *plan = bound;
+    *alternate = spare;
+    return P2P_OK;
+}
+
 p2p_rc session_engine_open(session_engine *a, uint32_t mode, p2p_sid *out)
 {
     session_model next;

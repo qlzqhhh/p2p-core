@@ -31,6 +31,15 @@ TIMER_ENABLED := $(and $(filter 1,$(ENABLE_timer)),$(filter net,$(SELECTED_MODUL
 ifeq ($(TIMER_ENABLED),)
 MODULE_SOURCES := $(filter-out net/timer.c,$(MODULE_SOURCES))
 endif
+PEER_ENABLED := $(and $(SESSION_ENABLED),$(filter data,$(SELECTED_MODULES)))
+ifeq ($(PEER_ENABLED),)
+MODULE_SOURCES := $(filter-out data/peer_table.c,$(MODULE_SOURCES))
+endif
+LOOPBACK_ENABLED := $(and $(TIMER_ENABLED),$(filter core,$(SELECTED_MODULES)),$(filter buffer,$(SELECTED_MODULES)),$(filter pal/socket,$(SELECTED_MODULES)))
+UDP_ENDPOINT_ENABLED := $(and $(PEER_ENABLED),$(LOOPBACK_ENABLED))
+ifeq ($(UDP_ENDPOINT_ENABLED),)
+MODULE_SOURCES := $(filter-out data/udp_endpoint.c,$(MODULE_SOURCES))
+endif
 MODULE_OBJECTS := $(patsubst %.c,work/build/%.o,$(MODULE_SOURCES))
 
 .PHONY: all check test bench verify clean modules install FORCE
@@ -119,7 +128,6 @@ work/build/test_reactor_timer_phase43: tests/reactor_timer_phase43.c internal/ti
 	$(CC) -Iinclude -Iinternal $(CPPFLAGS) $(CFLAGS) -std=c99 -Wall -Wextra -Werror -pedantic $< work/build/libp2p-core.a $(LDFLAGS) -o $@
 check test: work/build/test_reactor_timer_phase43
 endif
-LOOPBACK_ENABLED := $(and $(TIMER_ENABLED),$(filter core,$(SELECTED_MODULES)),$(filter buffer,$(SELECTED_MODULES)),$(filter pal/socket,$(SELECTED_MODULES)))
 ifneq ($(LOOPBACK_ENABLED),)
 work/build/test_engine_loopback: tests/engine_loopback.c tests/loopback_fixture.c tests/loopback_fixture.h work/build/libp2p-core.a
 	$(CC) -Iinclude -Iinternal -Ibuffer $(CPPFLAGS) $(CFLAGS) -std=c99 -Wall -Wextra -Werror -pedantic $(filter %.c,$^) work/build/libp2p-core.a $(LDFLAGS) -o $@
@@ -256,11 +264,17 @@ work/build/test_process_frame: tests/process_frame_test.c tests/process_frame.c 
 check test: work/build/test_process_frame
 endif
 
-PROCESS_ENABLED := $(and $(PLAN_ENABLED),$(filter codec,$(SELECTED_MODULES)))
+ifneq ($(UDP_ENDPOINT_ENABLED),)
+work/build/test_udp_endpoint: tests/udp_endpoint.c work/build/libp2p-core.a
+	$(CC) -Iinclude -Iinternal $(CPPFLAGS) $(CFLAGS) -std=c99 -Wall -Wextra -Werror -pedantic $< work/build/libp2p-core.a $(LDFLAGS) -Wl,--wrap=pal_udp_send -o $@
+check test: work/build/test_udp_endpoint
+endif
+
+PROCESS_ENABLED := $(and $(UDP_ENDPOINT_ENABLED),$(filter codec,$(SELECTED_MODULES)))
 PROCESS_BENCH_DIR := work/process-bench
 .PHONY: bench-process
 ifneq ($(PROCESS_ENABLED),)
-bench-process: tests/process_bench.c tests/process_node.c tests/process_frame.c path/session_engine.c $(LOOP_BENCH_SRC)
+bench-process: tests/process_bench.c tests/process_node.c tests/process_frame.c data/peer_table.c data/udp_endpoint.c path/session_engine.c $(LOOP_BENCH_SRC)
 	@mkdir -p $(PROCESS_BENCH_DIR)
 	@rm -f $(PROCESS_BENCH_DIR)/report.txt $(PROCESS_BENCH_DIR)/report.tmp
 	TMPDIR=$(abspath $(PROCESS_BENCH_DIR)) $(CC) -Iinclude -Iinternal -Ibuffer -DP2P_ENGINE_WAIT=1 $(CPPFLAGS) -O2 $(CFLAGS) -std=c99 -Wall -Wextra -Werror -pedantic $^ $(LDFLAGS) -o $(PROCESS_BENCH_DIR)/process_bench
@@ -283,6 +297,12 @@ OLD_RESULTS := work/process-frame/test work/phase43-reliability/test.txt work/bu
 check test: all | work/results/phase03
 	@rm -f $(OLD_RESULTS) $(addsuffix /test.txt,$(CHECK_DIRS)) $(addsuffix /report.txt,$(CHECK_DIRS))
 	@mkdir -p work/results/phase12 $(CHECK_DIRS)
+ifneq ($(UDP_ENDPOINT_ENABLED),)
+	work/build/test_udp_endpoint > work/results/phase12/udp_endpoint.txt
+else
+	@rm -f work/build/test_udp_endpoint
+	@printf '%s\n' 'SKIP UDP endpoint: missing dependency' > work/results/phase12/udp_endpoint.txt
+endif
 ifneq ($(PROCESS_ENABLED),)
 	work/build/test_process_node > work/process-node/test.txt
 	work/build/test_process_loopback > work/process-loopback/test.txt
