@@ -168,7 +168,9 @@ LAYER_PLAN_FLAG := -DLAYER_PLAN
 LAYER_PLAN_REPORT := --plan
 work/build/test_plan_loopback: tests/plan_loopback.c tests/loopback_fixture.c tests/plan_fixture.h tests/loopback_fixture.h work/build/libp2p-core.a
 	$(CC) -Iinclude -Iinternal -Ibuffer $(CPPFLAGS) $(CFLAGS) -std=c99 -Wall -Wextra -Werror -pedantic $(filter %.c,$^) work/build/libp2p-core.a $(LDFLAGS) -o $@
-check test: work/build/test_plan_loopback
+work/build/test_dual_loopback: tests/dual_loopback.c tests/dual_fixture.c tests/dual_fixture.h tests/loopback_fixture.c tests/loopback_fixture.h internal/session_engine.h internal/session_model.h internal/engine.h work/build/libp2p-core.a
+	$(CC) -Iinclude -Iinternal -Ibuffer $(CPPFLAGS) $(CFLAGS) -std=c99 -Wall -Wextra -Werror -pedantic $(filter %.c,$^) work/build/libp2p-core.a $(LDFLAGS) -o $@
+check test: work/build/test_plan_loopback work/build/test_dual_loopback
 endif
 LAYER_SRC := $(LAYER_PLAN_SRC) tests/layer_bench.c tests/loopback_fixture.c core/engine.c core/engine_poll.c \
              core/engine_resources.c core/metadata.c buffer/packet_view.c buffer/packet_ref.c \
@@ -247,7 +249,7 @@ work/build/test_session_engine: tests/session_engine.c internal/session_engine.h
 check test: work/build/test_session_engine
 endif
 
-CHECK_DIRS := work/session-engine work/phase15-rdv work/phase14-plan work/phase13-session work/phase08-loopback work/phase07-poll work/phase06-engine work/phase21-packet-view work/phase22-packet-ref work/phase23-packet-ref-boundary \
+CHECK_DIRS := work/dual-loopback work/session-engine work/phase15-rdv work/phase14-plan work/phase13-session work/phase08-loopback work/phase07-poll work/phase06-engine work/phase21-packet-view work/phase22-packet-ref work/phase23-packet-ref-boundary \
               work/phase31-packet-pool work/phase32-pool work/phase33-pool work/phase41-reactor \
               work/phase42-timer work/phase43-reactor-timer
 OLD_RESULTS := work/phase43-reliability/test.txt work/build/test_reliability_phase43
@@ -269,7 +271,10 @@ else
 endif
 ifneq ($(PLAN_ENABLED),)
 	work/build/test_plan_loopback > work/phase14-plan/test.txt
+	work/build/test_dual_loopback > work/dual-loopback/test.txt
 else
+	@rm -f work/build/test_dual_loopback
+	@printf '%s\n' 'SKIP Dual loopback: path disabled or missing dependency' | tee work/dual-loopback/test.txt
 	@rm -f work/build/test_plan_loopback
 	@printf '%s\n' 'SKIP Plan loopback: path disabled or missing dependency' | tee work/phase14-plan/test.txt
 endif
