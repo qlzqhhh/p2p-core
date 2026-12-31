@@ -48,4 +48,4 @@ done
 
 ## 独立基准
 
-`make bench`（UDP）、`make bench-packet-pool`、`make BUILD_PROFILE=standard bench-process`、`make BUILD_PROFILE=standard bench-window`、`make BUILD_PROFILE=standard bench-lookup` 和 `make BUILD_PROFILE=standard bench-layers` 均需单独执行，不参与 `check`、`verify` 或 CI 通过条件。`bench-lookup` 仅测 Peer 查找与计划补充/准入组合，不能代表 UDP 吞吐；见[数据面微基准](p1_data_benchmark.md)。UDP 和分层报告还需 Python 3。`make clean` 清理上述报告和二进制。
+`make bench`（UDP）、`make bench-packet-pool`、`make BUILD_PROFILE=standard bench-process`、`make BUILD_PROFILE=standard bench-window`、`make BUILD_PROFILE=standard bench-lookup` 和 `make BUILD_PROFILE=standard bench-layers` 均需单独执行，不参与 `check`、`verify` 或 CI 通过条件。`bench-window` 输出多 Peer 完成公平性及 RTT p50/p99；本轮三次测量见[补测记录](p1d_multi_peer_load.md)。`bench-lookup` 仅测 Peer 查找与计划补充/准入组合，不能代表 UDP 吞吐；见[数据面微基准](p1_data_benchmark.md)。UDP 和分层报告还需 Python 3。`make clean` 清理上述报告和二进制。

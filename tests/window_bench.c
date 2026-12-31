@@ -2,10 +2,14 @@
 #include "process_node.h"
 #include "loopback_fixture.h"
 #include <inttypes.h>
+#include <stdlib.h>
 #include <string.h>
 #include <time.h>
 
-enum { MAX_WINDOW = 16, RUN_NS = 500000000, TIMEOUT_NS = 1000000000 };
+enum { MAX_WINDOW = 16, RUN_NS = 500000000, TIMEOUT_NS = 1000000000,
+       MAX_SAMPLES = 300000 };
+static uint64_t latency[MAX_SAMPLES];
+static unsigned latency_count;
 typedef struct {
     process_node echo;
     unsigned sent, echoed, done, pending;
@@ -18,6 +22,12 @@ typedef struct {
     uint8_t data[PROCESS_PAYLOAD];
     unsigned size, tx_again, rx_again, refills;
 } bench;
+
+static int compare_latency(const void *a, const void *z)
+{
+    uint64_t x = *(const uint64_t *)a, y = *(const uint64_t *)z;
+    return (x > y) - (x < y);
+}
 
 static uint64_t now(void)
 {
@@ -76,6 +86,7 @@ static bool read_frame(bench *b, process_node *n, uint8_t kind, process_meta *me
 static void run(unsigned count, unsigned window, unsigned size)
 {
     bench b = {0};
+    latency_count = 0;
     bool primed = false;
     unsigned i, outstanding = 0, peak = 0, total = 0;
     uint64_t start, elapsed, last_progress;
@@ -127,11 +138,14 @@ static void run(unsigned count, unsigned window, unsigned size)
             LOOP_CHECK(m.sequence == s->done + 1 && m.sequence <= s->echoed);
             last_progress = now();
             LOOP_CHECK(last_progress - s->started[s->done % window] < TIMEOUT_NS);
+            if (latency_count < MAX_SAMPLES)
+                latency[latency_count++] = last_progress - s->started[s->done % window];
             ++s->done;
             --outstanding;
         }
     }
     elapsed = now() - start;
+    qsort(latency, latency_count, sizeof latency[0], compare_latency);
     LOOP_CHECK(peak == count * window);
     for (i = 0; i < count; ++i) {
         stream *s = &b.peers[i];
@@ -146,11 +160,14 @@ static void run(unsigned count, unsigned window, unsigned size)
         squares += (double)s->done * s->done;
         process_node_finish(&s->echo);
     }
+    LOOP_CHECK(latency_count == total && latency_count > 0);
     process_node_finish(&b.hub);
     printf("peers=%u window_per_peer=%u bytes=%u peak=%u pairs=%u wall_ns=%" PRIu64
-           " pairs/s=%.0f jain=%.9f tx_again=%u rx_again=%u refills=%u timeouts=0 per_peer=",
+           " pairs/s=%.0f jain=%.9f p50_ns=%" PRIu64 " p99_ns=%" PRIu64
+           " tx_again=%u rx_again=%u refills=%u timeouts=0 per_peer=",
            count, window, size, peak, total, elapsed, total * 1e9 / elapsed,
-           (double)total * total / (count * squares), b.tx_again, b.rx_again, b.refills);
+           (double)total * total / (count * squares), latency[latency_count / 2 - 1],
+           latency[latency_count * 99 / 100 - 1], b.tx_again, b.rx_again, b.refills);
     for (i = 0; i < count; ++i) printf("%s%u", i ? "," : "", b.peers[i].done);
     puts("");
 }

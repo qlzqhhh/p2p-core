@@ -24,8 +24,10 @@ typedef struct {
 /* Borrowed until removal or teardown. Only explicit control installs routes;
  * a configured loopback port is a source filter, not authentication. */
 data_peer *peer_find(peer_table *, uint64_t association);
+/* A nonzero attempt budget is installed atomically with each route generation. */
 p2p_rc peer_route(peer_table *, uint64_t association, uint64_t generation,
-                  uint16_t local_port, uint16_t remote_port, uint16_t max_payload);
+                  uint16_t local_port, uint16_t remote_port, uint16_t max_payload,
+                  uint16_t max_attempts);
 p2p_rc peer_remove(peer_table *, uint64_t association);
 
 #endif

@@ -17,7 +17,7 @@ CC=gcc sh tests/acceptance.sh standard
 
 Standard 的 08、13–15、`session-engine`、`dual-loopback` 和 `process-{frame,node,loopback}` 九组均应 PASS；默认 Tiny 只运行其中的 08。另查 `work/results/phase12/udp_endpoint.txt`：Standard 应 PASS，默认 Tiny 应 SKIP。见[构建开关](docs/build_profiles.md)与[验收命令](docs/acceptance.md)。Linux x86_64 Tiny Engine 为 10296 B，含等待后端固定堆为 10416 B；Standard/Full 为 34264/34648 B。完整资源边界与基准结果见[交接](docs/IMPLEMENTATION_STATUS.md)。本机验收矩阵 **8/8 通过**。已核实的远端 CI：[Tiny 预算和微基准 bcb1c77 · 52918409176](https://github.com/qlzqhhh/p2p-core/actions/runs/52918409176) 八格全通过。
 
-**S4.4 双机未测**：没有获授权的双机隔离环境。下一步让内部路由可配置每代发送尝试预算；当前固定为 65,535 次。
+**S4.4 双机未测**：没有获授权的双机隔离环境。内部 `peer_route` 现在按调用者显式设置每代发送尝试额度（1–65535）；默认 process-node 夹具仍传入 65,535。预算是准入上限，不是拥塞控制。
 
 | 命令 | 用途 |
 |---|---|
@@ -27,7 +27,7 @@ Standard 的 08、13–15、`session-engine`、`dual-loopback` 和 `process-{fra
 | `make bench-packet-pool` | [05b 扫描与可选 FIFO 的成本对照](docs/packet_pool_benchmark.md) |
 | `make bench`、`make BUILD_PROFILE=standard bench-layers` | 独立 UDP 基准及[分层回环 B0–B6](docs/layer_benchmark.md)，需 Python 3；不属于验收门槛 |
 | `make BUILD_PROFILE=standard bench-process` | [B7/B8 短时请求回显](docs/process_benchmark.md)，需 GNU timeout；非持续吞吐或双机验收 |
-| `make BUILD_PROFILE=standard bench-window` | [单 socket 多会话持续窗口](docs/window_benchmark.md)，单线程 IPv4 回环，需 GNU timeout |
+| `make BUILD_PROFILE=standard bench-window` | [单 socket 多会话持续窗口](docs/window_benchmark.md)，单线程 IPv4 回环，需 GNU timeout；基准报告含逐对 RTT p50/p99，不属于验收门槛 |
 
 `work/` 是未纳入版本管理的生成目录。切换编译器或参数前先保存所需报告，再 `make clean`。
 

@@ -54,7 +54,7 @@ make install BUILD_PROFILE=standard PREFIX=/usr DESTDIR="$PWD/work/tmp/stage"
 
 ## 可选基准
 
-- `make BUILD_PROFILE=standard bench-process` 和 `make BUILD_PROFILE=standard bench-window` 同 `process-node` 依赖，需 GNU timeout，分别写 `work/process-bench/report.txt`、`work/window-bench/report.txt`。前者测单在途回显，后者测多会话窗口。
+- `make BUILD_PROFILE=standard bench-process` 和 `make BUILD_PROFILE=standard bench-window` 同 `process-node` 依赖，需 GNU timeout，分别写 `work/process-bench/report.txt`、`work/window-bench/report.txt`。前者测单在途回显；后者测多会话窗口并输出逐对 RTT p50/p99。
 - `make BUILD_PROFILE=standard bench-lookup` 量测真实 Peer 查找与计划补充/准入组合成本，CPU 固定和三轮结果见 P1-B2 报告；不进入 check，Tiny 因 Peer 模块未构建而 SKIP。
 - `make bench-packet-pool` 需要 buffer，输出 `work/packet-pool-bench/report.txt`。[05b 索引模式](packet_pool_benchmark.md)由调用者选初始化函数，不由档位自动启用。
 - `make bench` 需要 pal/socket；`ENABLE_udp_baseline`、`ENABLE_udp_metrics`、`ENABLE_udp_report` 默认均为 1，后一步依赖前一步。结果位于 `work/phase51-udp/` 至 `work/phase53-udp/` 的 `report.txt`。

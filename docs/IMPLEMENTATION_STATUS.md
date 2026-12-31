@@ -62,6 +62,8 @@ CC=gcc sh tests/acceptance.sh standard
 - P1 本机附加检查：两编译器分别连续切换 Standard 归档，核对 `peer_table.o` 和 `udp_endpoint.o` 的保留、裁剪与恢复；测试帧与节点均不入库。GCC Standard `make check` 通过 ASan + UBSan（启用泄漏检测）。这些附加检查不属于远端矩阵。
 - [P1 同条件复测](process_benchmark.md)：同核单在途，前后各 18 轮核验 18 万对。1200 B 时 B7 从 251450 降至 246625 对/秒，B8 从 137651 升至 143516 对/秒；两者 p99 均升高。B7 非自愿切换增多，不能据此认定改动的净成本。[窗口复测](window_benchmark.md) 16 组完成 2,072,678 对，峰值最高 128，无超时；不代表双机或慢 Peer 表现。
 - P1 Tiny 预算后重跑本机完整验收：GCC 11.4、Clang 15 × tiny/standard/full/trimmed 共 **8/8**；Tiny/Standard/Full 内存报告复测。GCC Standard ASan/UBSan/leak 验收及 11 项目标布局通过。远端提交 [`bcb1c77`](https://github.com/qlzqhhh/p2p-core/commit/bcb1c77efea9ceceb57c99ca1acea2cbd33a8b91) 的 Actions [52918409176](https://github.com/qlzqhhh/p2p-core/actions/runs/52918409176) 八格全通过。
+- **P1-D 内部每代发送预算**：`peer_route` 显式接收非零 `max_attempts`，在路由/计划事务提交中绑定到新代；默认 process-node 传 `UINT16_MAX`。Standard 边界测试覆盖两个 Peer 的额度隔离、耗尽、显式补充、零值拒绝、失败换路和移除不改状态，以及换代后旧计划失效；GCC ASan/UBSan 通过。该参数仅属内部接口，公开 ABI 未改。
+- [多 Peer 持续窗口补测](p1d_multi_peer_load.md)：CPU 7、GCC `-O2`、1/2/4/8 Peer、64/1200 B、窗口 1/16，三轮各 500 ms；核验四方向实际计数、每 Peer 完成数和 p50/p99。公平指数约 1；窗口 16 未提高总吞吐并显著提高 RTT。仅是单机 loopback 组合负载，TX/RX/Event/lookup 未独立计时，也不替代 S4.4 双机测试。
 - [Peer/计划组合微基准](p1_data_benchmark.md)：CPU 7、三轮、预热、1/2/4/8 Peer。Clang 15 中位数由 5.80 增至 6.71 ns/op，GCC 11 由 7.90 增至 8.63 ns/op。只代表 `peer_find + model_plan_refill + model_plan_take` 组合，不单独证明任何子步骤耗时，也不解释窗口吞吐变化。
 - **Arena 评估：暂缓。** Engine 当前为一次固定对象分配，等待后端只在启动阶段再分配资源，稳态没有逐包堆分配；Packet Pool slab 已由调用者提供。caller-owned Arena 不会缩减 Engine 内嵌数组，还需处理对齐、容量、创建回滚和兼容。当前未证明 Arena 可减少总存储或简化所有权；若 MCU 明确禁止 `calloc`，再评估独立的 `p2p_create_in(storage, bytes, out)`，目前不宣称无堆或 MCU 支持。
 - [11 个目标](../tests/verify.sh)仅以 `-ffreestanding -fsyntax-only` 检查 Packet 布局和元数据翻译单元，再比对[历史输出](../tests/results.txt)。不是 11 套库的编译链接、模拟器或实机收发。
@@ -86,9 +88,7 @@ CC=gcc sh tests/acceptance.sh standard
 ## 后续优先级（按顺序，计划不算交付）
 
 1. **P0 本机回归**：保留上述帧、节点、进程、迁移、故障及裁剪断言；双机授权和独立运行入口具备后单列补验 S4.4。
-2. **P1 下一步：资源和持续负载。** [session_engine_direct](../path/session_engine.c) 绑定计划时固定使用 `UINT16_MAX`；评估受控的每代预算参数、零值拒绝、独立耗尽、显式补充和换路旧计划失效，先保持内部接口。延长多 Peer 负载并测慢 Peer、公平性、持续 PPS、CPU、内存、丢包、P99 和复制次数；继续隔离端点发送、接收、事件排空与轮询调度成本。只在复现实测支持时改变表、批处理或队列结构。
-3. **P2 生产前门槛**：分别评审身份与安全会话、授权中转和额度回收、换路安全状态、正式协议字节表及跨版本互通样本；未认证不交付，不降级，不部署公网服务。
-4. **P3 按需扩展**：IPv6、TCP、NAL、额外平台和高级缓冲接口分别立项；批量 I/O 与并行优化须有同配置测量依据。
+3. **P3 按需扩展**：IPv6、TCP、NAL、额外平台和高级缓冲接口分别立项；批量 I/O 与并行优化须有同配置测量依据。
 
 **平台分开验收。** 先保留 Linux POSIX 回环基线。每个目标单列前端、目标编译链接、模拟器运行、实机验证四级证据，不跳级声明支持。
 

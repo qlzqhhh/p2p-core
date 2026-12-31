@@ -12,19 +12,21 @@ data_peer *peer_find(peer_table *t, uint64_t association)
 }
 
 p2p_rc peer_route(peer_table *t, uint64_t association, uint64_t generation,
-                  uint16_t local_port, uint16_t remote_port, uint16_t max_payload)
+                  uint16_t local_port, uint16_t remote_port, uint16_t max_payload,
+                  uint16_t max_attempts)
 {
     data_peer *p, next;
     p2p_rc rc;
     if (!t || !association || !generation || !remote_port || remote_port == local_port ||
-        !max_payload) return P2P_INVALID;
+        !max_payload || !max_attempts) return P2P_INVALID;
     if (!t->session.engine || t->session.engine->state != P2P_RUNNING) return P2P_STATE;
     p = peer_find(t, association);
     if (generation <= (p ? p->generation : t->retired_epoch)) return P2P_STATE;
     if (!p && t->count >= MODEL_PEERS) return P2P_LIMIT;
     next = p ? *p : (data_peer){ .association = association,
                                 .allowed = { .family = P2P_IP4, .ip = {127, 0, 0, 1} } };
-    rc = session_engine_direct(&t->session, &next.plan, &next.alternate, max_payload);
+    rc = session_engine_direct(&t->session, &next.plan, &next.alternate,
+                               max_payload, max_attempts);
     if (rc != P2P_OK) return rc;
     next.generation = generation;
     next.allowed.port = remote_port;

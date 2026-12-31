@@ -46,7 +46,8 @@ static p2p_rc commit(session_engine *a, const session_model *next, uint32_t type
 }
 
 p2p_rc session_engine_direct(session_engine *a, active_data_plan *plan,
-                             model_path *alternate, uint16_t max_payload)
+                             model_path *alternate, uint16_t max_payload,
+                             uint16_t max_attempts)
 {
     session_model next;
     active_data_plan bound;
@@ -55,7 +56,7 @@ p2p_rc session_engine_direct(session_engine *a, active_data_plan *plan,
     uint32_t type;
     p2p_rc rc = begin(a, &next);
     if (rc != P2P_OK) return rc;
-    if (!plan || !alternate || !max_payload) return P2P_INVALID;
+    if (!plan || !alternate || !max_payload || !max_attempts) return P2P_INVALID;
     sid = plan->sid;
     if (!sid) {
         rc = model_open(&next, P2P_DIRECT_ONLY, &sid);
@@ -72,7 +73,7 @@ p2p_rc session_engine_direct(session_engine *a, active_data_plan *plan,
     rc = model_select(&next, sid, &path, &type);
     if (rc != P2P_OK) return rc;
     if (!type) return P2P_STATE;
-    rc = model_plan_bind(&next, sid, max_payload, UINT16_MAX, &bound);
+    rc = model_plan_bind(&next, sid, max_payload, max_attempts, &bound);
     if (rc == P2P_OK) rc = commit(a, &next, type, sid, path.id);
     if (rc != P2P_OK) return rc;
     bound.owner = &a->model;

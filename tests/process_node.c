@@ -9,7 +9,8 @@ process_peer *process_node_peer(process_node *n, uint64_t association)
 p2p_rc process_node_route(process_node *n, uint64_t association, uint64_t generation,
                           uint16_t port)
 {
-    return peer_route(&n->table, association, generation, n->active.addr.port, port, PROCESS_PAYLOAD);
+    return peer_route(&n->table, association, generation, n->active.addr.port, port,
+                      PROCESS_PAYLOAD, UINT16_MAX);
 }
 
 p2p_rc process_node_remove(process_node *n, uint64_t association)

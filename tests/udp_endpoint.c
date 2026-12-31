@@ -18,7 +18,7 @@ pal_rc __wrap_pal_udp_send(pal_env *env, pal_socket s, const pal_addr *dst,
 
 static p2p_rc fill(uint8_t *buf, uint16_t size, const data_peer *peer, const void *arg)
 {
-    assert(peer->association == 1 && size == 4);
+    assert(peer->association <= 2 && size == 4);
     if (!arg) return P2P_INVALID;
     memcpy(buf, arg, size);
     return P2P_OK;
@@ -96,9 +96,12 @@ static void isolation_test(udp_endpoint *active, udp_endpoint *bound, udp_endpoi
     peer_table other = {0};
     p2p_t *ctx, *dst = table->session.engine;
     pal_event io = { .token = active->addr.port, .events = PAL_READ };
+    active_data_plan other_plan;
+    model_path other_alt;
     data_peer *p;
     p2p_packet_lease_v1 held;
-    unsigned before = calls, received = peer_find(table, 1)->received;
+    uint32_t other_sid;
+    unsigned before, initial_budget, received = peer_find(table, 1)->received;
     const engine_event *event;
     p2p_event_v1 e = { .type = P2P_EV_DATA };
     uint32_t bytes = 0;
@@ -107,17 +110,49 @@ static void isolation_test(udp_endpoint *active, udp_endpoint *bound, udp_endpoi
     assert(session_engine_bind(&other.session, ctx) == P2P_OK);
     assert(udp_activate(ctx, &sender, bound) == P2P_OK);
     assert(udp_activate(ctx, active, parked) == P2P_STATE);
-    assert(peer_route(&other, 1, 2, sender.addr.port, active->addr.port, 2) == P2P_OK);
+    assert(peer_route(&other, 1, 2, sender.addr.port, active->addr.port, 2, 3) == P2P_OK);
+    assert(peer_route(&other, 2, 2, sender.addr.port, active->addr.port, 2, 2) == P2P_OK);
     p = peer_find(&other, 1);
+    initial_budget = other.session.model.plans[p->plan.slot].remaining;
+    assert(initial_budget == 3 && peer_find(&other, 2)->plan.budget == 2);
+    other_plan = peer_find(&other, 1)->plan;
+    other_alt = peer_find(&other, 1)->alternate;
+    other_sid = other_plan.sid;
+    /* Queue pressure must leave route, plan and both Peer slots intact. */
+    while (ctx->count < ENGINE_EVENT_LIMIT) assert(p2p_engine_publish(ctx, &e, NULL) == P2P_OK);
+    assert(peer_route(&other, 1, 3, sender.addr.port, active->addr.port, 2, 5) == P2P_AGAIN);
+    assert(peer_find(&other, 1)->generation == 2 && peer_find(&other, 1)->plan.sid == other_sid);
+    assert(peer_find(&other, 1)->plan.budget == 3 &&
+           other.session.model.plans[other_plan.slot].remaining == initial_budget);
+    assert(peer_find(&other, 1)->alternate.id == other_alt.id && other.count == 2);
+    {
+        uint16_t remaining = other.session.model.plans[peer_find(&other, 2)->plan.slot].remaining;
+        assert(peer_remove(&other, 2) == P2P_AGAIN);
+        assert(other.count == 2 && peer_find(&other, 2)->generation == 2 &&
+               other.session.model.plans[peer_find(&other, 2)->plan.slot].remaining == remaining);
+    }
+    while (ctx->count) assert(p2p_next_event_v1(ctx, &e, NULL, &bytes) == P2P_OK);
+    before = calls;
     assert(udp_send_planned(active, &other, pool, 1, 2, 2, pack, payload) == P2P_STATE);
     assert(other.session.model.plans[p->plan.slot].remaining == p->plan.budget);
+    assert(udp_send_planned(active, &other, pool, 2, 2, 2, pack, payload) == P2P_STATE);
+    assert(other.session.model.plans[peer_find(&other, 2)->plan.slot].remaining == 2);
     assert(p2p_packet_pool_acquire(pool, P2P_PACKET_POOL_DATA, &held) == P2P_PACKET_POOL_OK);
     assert(udp_send_planned(&sender, &other, pool, 1, 2, 2, pack, payload) == P2P_AGAIN);
-    assert(other.session.model.plans[p->plan.slot].remaining == p->plan.budget - 1);
+    assert(other.session.model.plans[p->plan.slot].remaining == 2);
     assert(calls == before && !p->sent && pool->fifo[P2P_PACKET_POOL_CONTROL].count == 1);
+    assert(model_plan_refill(&other.session.model, &p->plan) == P2P_OK);
+    assert(other.session.model.plans[p->plan.slot].remaining == 3);
     assert(p2p_packet_pool_release(pool, &held) == P2P_PACKET_POOL_OK);
     assert(udp_send_planned(&sender, &other, pool, 1, 2, 2, pack, payload) == P2P_OK);
-    assert(p->sent == 1 && calls == before + 1);
+    assert(other.session.model.plans[p->plan.slot].remaining == 2);
+    assert(udp_send_planned(&sender, &other, pool, 1, 2, 2, pack, payload) == P2P_OK);
+    assert(udp_send_planned(&sender, &other, pool, 1, 2, 2, pack, payload) == P2P_OK);
+    assert(other.session.model.plans[p->plan.slot].remaining == 0);
+    assert(udp_send_planned(&sender, &other, pool, 1, 2, 2, pack, payload) == P2P_AGAIN);
+    assert(udp_send_planned(&sender, &other, pool, 2, 2, 2, pack, payload) == P2P_OK);
+    assert(other.session.model.plans[peer_find(&other, 2)->plan.slot].remaining == 1);
+    assert(p->sent == 3 && calls == before + 4);
     /* Every refusal below must leave this single datagram pending. */
     assert(udp_receive(active, &other, pool, &io, 4, unpack, NULL) == P2P_STATE);
     assert(udp_receive(active, table, pool, &io, 5, unpack, NULL) == P2P_TOO_LARGE);
@@ -170,9 +205,11 @@ int main(void)
     assert(udp_activate(ctx, &active, &next) == P2P_NOT_FOUND && active.socket == old);
     assert(pal_watch_del(ctx->waitset, next.socket) == P2P_NOT_FOUND);
     assert(pal_watch_add(ctx->waitset, old, PAL_READ, active.addr.port) == P2P_OK);
-    assert(peer_route(&table, 1, 1, active.addr.port, receiver.addr.port, 4) == P2P_OK);
+    assert(peer_route(&table, 1, 1, active.addr.port, receiver.addr.port, 4, 0) == P2P_INVALID);
+    assert(!peer_find(&table, 1) && table.count == 0 && table.session.model.last_sid == 0);
+    assert(peer_route(&table, 1, 1, active.addr.port, receiver.addr.port, 4, 3) == P2P_OK);
     p = peer_find(&table, 1);
-    assert(p);
+    assert(p && p->plan.budget == 3 && table.session.model.plans[p->plan.slot].remaining == 3);
     plan = p->plan;
     budget = plan.budget;
     p->allowed.ip[3] = 2;
@@ -190,7 +227,10 @@ int main(void)
     fault = P2P_OK;
     assert(udp_activate(ctx, &active, &next) == P2P_OK && next.socket == old);
     assert(pal_watch_del(ctx->waitset, old) == P2P_NOT_FOUND);
-    assert(peer_route(&table, 1, 2, active.addr.port, receiver.addr.port, 4) == P2P_OK);
+    /* The configured attempt budget is per route generation. */
+    assert(peer_route(&table, 1, 2, active.addr.port, receiver.addr.port, 4, 2) == P2P_OK);
+    assert(peer_find(&table, 1)->plan.budget == 2 &&
+           table.session.model.plans[plan.slot].remaining == 2);
     assert(model_plan_take(&table.session.model, &plan, 1) == P2P_STATE);
     assert(udp_send_planned(&next, &table, &pool, 1, 4, 0, fill, "test") == P2P_STATE);
     assert(udp_send_planned(&active, &table, &pool, 1, 4, 0, fill, "test") == P2P_OK);
