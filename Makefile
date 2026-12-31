@@ -249,14 +249,43 @@ work/build/test_session_engine: tests/session_engine.c internal/session_engine.h
 check test: work/build/test_session_engine
 endif
 
-CHECK_DIRS := work/dual-loopback work/session-engine work/phase15-rdv work/phase14-plan work/phase13-session work/phase08-loopback work/phase07-poll work/phase06-engine work/phase21-packet-view work/phase22-packet-ref work/phase23-packet-ref-boundary \
+ifneq ($(filter codec,$(SELECTED_MODULES)),)
+work/build/test_process_frame: tests/process_frame_test.c tests/process_frame.c tests/process_frame.h Makefile | work/build work/tmp
+	$(CC) $(CPPFLAGS) $(CFLAGS) -std=c99 -Wall -Wextra -Werror -pedantic $(filter %.c,$^) $(LDFLAGS) -o $@
+check test: work/build/test_process_frame
+endif
+
+PROCESS_ENABLED := $(and $(PLAN_ENABLED),$(filter codec,$(SELECTED_MODULES)))
+ifneq ($(PROCESS_ENABLED),)
+work/build/test_process_node: tests/process_node_test.c
+work/build/test_process_loopback: tests/process_loopback.c
+work/build/test_process_node work/build/test_process_loopback: tests/process_node.c tests/process_frame.c tests/process_checks.h tests/process_node.h tests/process_frame.h tests/loopback_fixture.h work/build/libp2p-core.a
+	$(CC) -Iinclude -Iinternal -Ibuffer $(CPPFLAGS) $(CFLAGS) -std=c99 -Wall -Wextra -Werror -pedantic $(filter %.c,$^) work/build/libp2p-core.a $(LDFLAGS) -o $@
+check test: work/build/test_process_node work/build/test_process_loopback
+endif
+
+CHECK_DIRS := work/process-node work/process-loopback work/process-frame work/dual-loopback work/session-engine work/phase15-rdv work/phase14-plan work/phase13-session work/phase08-loopback work/phase07-poll work/phase06-engine work/phase21-packet-view work/phase22-packet-ref work/phase23-packet-ref-boundary \
               work/phase31-packet-pool work/phase32-pool work/phase33-pool work/phase41-reactor \
               work/phase42-timer work/phase43-reactor-timer
-OLD_RESULTS := work/phase43-reliability/test.txt work/build/test_reliability_phase43
+OLD_RESULTS := work/process-frame/test work/phase43-reliability/test.txt work/build/test_reliability_phase43
 
 check test: all | work/results/phase03
 	@rm -f $(OLD_RESULTS) $(addsuffix /test.txt,$(CHECK_DIRS)) $(addsuffix /report.txt,$(CHECK_DIRS))
 	@mkdir -p work/results/phase12 $(CHECK_DIRS)
+ifneq ($(PROCESS_ENABLED),)
+	work/build/test_process_node > work/process-node/test.txt
+	work/build/test_process_loopback > work/process-loopback/test.txt
+else
+	@rm -f work/build/test_process_node work/build/test_process_loopback
+	@printf '%s\n' 'SKIP Process node: missing dependency' | tee work/process-node/test.txt
+	@printf '%s\n' 'SKIP Process loopback: missing dependency' | tee work/process-loopback/test.txt
+endif
+ifneq ($(filter codec,$(SELECTED_MODULES)),)
+	work/build/test_process_frame > work/process-frame/test.txt
+else
+	@rm -f work/build/test_process_frame
+	@printf '%s\n' 'SKIP Process frame: codec disabled' | tee work/process-frame/test.txt
+endif
 ifneq ($(SESSION_TEST),)
 	work/build/test_session_engine > work/session-engine/test.txt
 else
