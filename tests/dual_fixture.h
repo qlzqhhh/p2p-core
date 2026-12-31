@@ -5,8 +5,12 @@
 #include "session_engine.h"
 
 /* Zero initialize once; stationary, single owner. The Engine borrows both sockets.
- * Local nodes are address/socket records for the two ordinary loopback peers;
- * only the peers use loop_send. RELAYED is a label, not a relay protocol. */
+ * Each leg has a shared local DATA pool for TX/RX and a loopback peer.
+ * RELAYED is a label, not a relay protocol. */
+/* Peer -> Engine only: two native uint64_t values (sid, selection generation).
+ * Test metadata, NOT authentication, replay protection or a wire protocol. */
+enum { DUAL_TAG = 2 * sizeof(uint64_t) };
+
 typedef struct {
     loop_node local, peer;
     pal_addr allowed;
@@ -35,6 +39,10 @@ enum { DUAL_RECOVERY_MS = 100 };
 p2p_rc dual_fail(dual_fixture *f, model_path failed);
 p2p_rc dual_advance(dual_fixture *f, uint64_t now_ms);
 p2p_rc dual_send(dual_fixture *f, model_path path, const void *data, uint32_t bytes);
+/* Bind to the current watched endpoint. Copies share the session's attempt
+ * budget; DATA pool pressure and UDP errors after admission consume credit. */
+p2p_rc dual_plan_bind(dual_fixture *f, uint32_t payload, uint32_t budget, active_data_plan *out);
+p2p_rc dual_plan_send(dual_fixture *f, const active_data_plan *plan, const void *data, uint32_t bytes);
 void dual_unwatch(dual_fixture *f, unsigned i);
 void dual_finish(dual_fixture *f);
 #endif
