@@ -14,7 +14,36 @@ expect() {
     fi
     printf 'Confirmed %s: %s\n' "$2" "$file"
 }
+process_checks() {
+    # Frame parsing needs codec alone; socket tests also need the plan stack.
+    if [ "$1" = PASS ]; then
+        test "$(cat work/process-frame/test.txt)" = 'process-frame: PASS'
+        test -x work/build/test_process_frame
+        printf 'Confirmed PASS: work/process-frame/test.txt\n'
+    else
+        expect process-frame SKIP
+        test ! -e work/build/test_process_frame
+    fi
+    expect process-node "$2"
+    expect process-loopback "$2"
+    test ! -e work/process-frame/test
+    if [ "$2" = SKIP ]; then
+        test ! -e work/build/test_process_node
+        test ! -e work/build/test_process_loopback
+        return
+    fi
+    test -x work/build/test_process_node
+    test -x work/build/test_process_loopback
+    node=work/process-node/test.txt
+    pair=work/process-loopback/test.txt
+    grep -Fx 'PASS Process node: single-socket two-peer duplex and independent send budgets' "$node"
+    grep -Fx 'PASS Process node: capacity, cross-peer rejection, pressured removal, slot reuse and recovery' "$node"
+    grep -Fx 'PASS Process loopback: 16 requests + echoes per endpoint, distinct IDs, both exited 0 and reaped' "$pair"
+    grep -Fx 'PASS Process migration: A -> B -> A, independent paths, stable sessions, bilateral echoes, early B / wrong association / stale A rejected' "$pair"
+    grep -Fx 'PASS Process faults: no response, early EOF, supervisor timeout, exact statuses, ECHILD, stable fd count' "$pair"
+}
 loopbacks() {
+    process_checks "$6" "$7"
     expect phase08-loopback "$1"
     expect phase13-session "$2"
     expect phase14-plan "$3"
@@ -38,24 +67,30 @@ case ${1-} in
     tiny|standard|full)
         run verify BUILD_PROFILE="$1"
         if [ "$1" = tiny ]; then
-            loopbacks PASS SKIP SKIP SKIP SKIP
+            loopbacks PASS SKIP SKIP SKIP SKIP SKIP SKIP
         else
-            loopbacks PASS PASS PASS PASS PASS
+            loopbacks PASS PASS PASS PASS PASS PASS PASS
         fi
         ;;
     trimmed)
-        # Change selections without cleaning to detect stale results/binaries.
         run check BUILD_PROFILE=full ENABLE_servers_stun=0
-        loopbacks PASS PASS PASS PASS PASS
+        loopbacks PASS PASS PASS PASS PASS PASS PASS
+        run clean
+        for dir in build process-frame process-node process-loopback process-bench; do
+            test ! -e "work/$dir"
+        done
+        # Change selections without cleaning to detect stale results/binaries.
         run check BUILD_PROFILE=standard ENABLE_rdv=0
-        loopbacks PASS PASS PASS SKIP PASS
+        loopbacks PASS PASS PASS SKIP PASS PASS PASS
+        run check BUILD_PROFILE=standard ENABLE_codec=0
+        loopbacks PASS PASS PASS PASS PASS SKIP SKIP
         run check BUILD_PROFILE=standard ENABLE_path=0
-        loopbacks PASS SKIP SKIP PASS SKIP
+        loopbacks PASS SKIP SKIP PASS SKIP PASS SKIP
         for module in buffer core pal_socket timer pal_clock pal_poller net; do
             run check BUILD_PROFILE=standard "ENABLE_$module=0"
             case $module in
-                buffer|pal_socket) loopbacks SKIP PASS SKIP SKIP PASS ;;
-                *) loopbacks SKIP PASS SKIP SKIP SKIP ;;
+                buffer|pal_socket) loopbacks SKIP PASS SKIP SKIP PASS PASS SKIP ;;
+                *) loopbacks SKIP PASS SKIP SKIP SKIP PASS SKIP ;;
             esac
             case $module in
                 timer|pal_clock|pal_poller|net)
@@ -68,7 +103,9 @@ case ${1-} in
             esac
         done
         run check BUILD_PROFILE=tiny ENABLE_path=1 ENABLE_rdv=1
-        loopbacks PASS PASS PASS PASS PASS
+        loopbacks PASS PASS PASS PASS PASS SKIP SKIP
+        run check BUILD_PROFILE=tiny ENABLE_path=1 ENABLE_rdv=1 ENABLE_codec=1
+        loopbacks PASS PASS PASS PASS PASS PASS PASS
         ;;
     *) printf 'usage: sh tests/acceptance.sh tiny|standard|full|trimmed\n' >&2; exit 2 ;;
 esac

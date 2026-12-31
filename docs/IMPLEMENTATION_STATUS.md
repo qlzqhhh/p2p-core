@@ -1,6 +1,6 @@
-# 实现状态与交接（验收 2 · 至 S3）
+# 实现状态与交接（至 S4/P0）
 
-**当前交付是可裁剪的 C99 静态库和本地验证程序，不是完整 P2P SDK。** S1 将内部会话状态接入 Engine；S2/S3 在同一进程内验证两组真实 UDP 回环端点。没有双端对称协议、跨进程或跨机互通证据，内存 RDV 仍独立。
+**本机验证已完成，S4.4 双机未测。** S1 把会话状态接入 Engine；S2/S3 是同进程双路径夹具；S4 另建对称测试帧，两个子进程各自持有节点，在 IPv4 回环上双向收发。P0 的多 Peer 分流和迁移也仅在 tests 中；内存 RDV 独立。不是完整 SDK。
 
 原始备份：[标签 `backup/v0.1-original`](https://github.com/qlzqhhh/p2p-core/tree/backup/v0.1-original) 指向[提交 `2547b604aa23a1abd9d25c1e565c72f6d91915c9`](https://github.com/qlzqhhh/p2p-core/commit/2547b604aa23a1abd9d25c1e565c72f6d91915c9)。这是迭代前基线，不是本轮结果的提交号。设计依据为[架构 v1.3](ARCHITECTURE.md)，实际构建和调用以 [Makefile](../Makefile) 与 [include/p2p.h](../include/p2p.h) 为准。
 
@@ -18,9 +18,9 @@ make modules BUILD_PROFILE=standard
 CC=gcc sh tests/acceptance.sh standard
 ```
 
-1. Standard 的 `work/` 下，`phase08-loopback`、`phase13-session`、`phase14-plan`、`phase15-rdv`、`session-engine`、`dual-loopback` 六个目录的 `test.txt` 都应 PASS。若不符，先检查[模块依赖](build_profiles.md)，不要把预期外 SKIP 计为通过。
-2. **从 S4.1 开始：先定义双向测试帧和两端标识映射。** 不能直接把 S3 两个发送端对接。不要同时扩展公共 ABI 或引入网络服务。
-3. 改动后复跑[完整 8 格矩阵](acceptance.md)；改数据面时再单独执行 `make bench-packet-pool`、`make BUILD_PROFILE=standard bench-layers`，记录编译参数、核绑定、负载和同次对照。下一次 `make clean` 前保存日志。
+1. Standard 下检查 `work/` 中 `phase08-loopback`、`phase13-session`、`phase14-plan`、`phase15-rdv`、`session-engine`、`dual-loopback`、`process-{frame,node,loopback}` 九组报告；按[模块依赖](build_profiles.md)核对 PASS/SKIP。
+2. **P1 先下沉通用库数据面。** 对照 [process_node.c](../tests/process_node.c) 分离通用收发与夹具逻辑，保持公共 ABI 不变。
+3. 改动后复跑[八格验收](acceptance.md)，另做同机同参数的池、分层及进程基准；清理前保存日志。
 
 ## 哪些代码已经存在
 
@@ -56,29 +56,27 @@ CC=gcc sh tests/acceptance.sh standard
 
 ## 已测到哪里
 
-- 本地 Linux：[验收脚本](../tests/acceptance.sh) GCC、Clang × tiny、standard、full、trimmed **8/8 通过**。前三组执行 verify；裁剪组连续切换并核对 PASS/SKIP、残留二进制与恢复。本轮工作区日志在源码目录外 `sprint/s30/`：`{gcc,clang}-{tiny,standard,full,trimmed}.log`；基准环境见 `bench.log`，原始轮次和汇总见 `report.txt`。
-- 远端 CI 已分别确认成功：S1 `4f81db6`、S2 `719afa3`、[S3 `d8fd30d` · Actions 52887445675](https://github.com/qlzqhhh/p2p-core/actions/runs/52887445675)。仅代表各提交的 CI 任务，不包含基准或 S4。
+- [验收脚本](../tests/acceptance.sh)：Linux，GCC、Clang × tiny、standard、full、trimmed。增强验收矩阵 **8/8 通过**；远端 CI 已确认成功：[41afb5a · 52897756225](https://github.com/qlzqhhh/p2p-core/actions/runs/52897756225)、[5aa6182 · 52898986097](https://github.com/qlzqhhh/p2p-core/actions/runs/52898986097)。CI 不包含基准和双机测试。
+- [S4.5a 进程基准](process_benchmark.md)：同核单在途，18 轮核验 18 万对。1200 B 时 B7 同进程、B8 双进程中位数分别为 256089、144729 请求对/秒。含回显和调度，不能与单向 PPS 换算或推断满载性能。
 - [11 个目标](../tests/verify.sh)仅以 `-ffreestanding -fsyntax-only` 检查 Packet 布局和元数据翻译单元，再比对[历史输出](../tests/results.txt)。不是 11 套库的编译链接、模拟器或实机收发。
 - [05b 同次对照](packet_pool_benchmark.md)：Linux x86_64、GCC 11.4、`-O2`，99.9% DATA 占用时扫描/FIFO 中位数为 450.56/13.49 ns 每次获取归还；空池为 11.70/13.45 ns。只测连续占用前缀，不读写包体。
-- 本轮按[分层基准口径](layer_benchmark.md)重测：Linux x86_64、CPU 7、GCC 11.4、`-O2`，单线程 IPv4 回环、一个在途包，64–1200 字节，126 轮核验 378 万包。1200 字节时 B5/B6 接收中位数 544087/544710 PPS。两者范围重叠，不能推断提速。B6 仅比 B5 多 TX 计划检查与扣减，不计绑定、补充、S3 双路径 RX 或切换；不是饱和、跨机、安全会话或真实中转测量。
+- 此前按[分层基准口径](layer_benchmark.md)重测：Linux x86_64、CPU 7、GCC 11.4、`-O2`，单线程 IPv4 回环、一个在途包，64–1200 字节，126 轮核验 378 万包。1200 字节时 B5/B6 接收中位数 544087/544710 PPS。两者范围重叠，不能推断提速。B6 仅比 B5 多 TX 计划检查与扣减，不计绑定、补充、S3 双路径 RX 或切换；不是饱和、跨机、安全会话或真实中转测量。
 
-## S4 下一轮清单（待做，按顺序验收）
+## S4/P0 验收范围
 
-仅使用隔离网络和固定授权测试对端。每步先写失败和清理测试；模拟许可不能代替认证。
-
-1. **S4.1 对称帧。** 在 tests 内约定双向相同的测试版本、固定字节序、长度、会话关联值与选路代数映射；本地 sid 和 path 不要求两端相同。先用两端不同标识验证双向编解码，覆盖空载荷、上限、超限、短帧、错误版本和旧代；非法帧不得产生 DATA。
-2. **S4.2 本机双进程。** 各自创建 Engine、socket、池和独立状态，显式配置双方回环地址和端口，不共享内存。由两端分别发起有序号的请求并回显，设置总超时。逐包核对内容、长度、本地 sid/path、收发计数和双方退出码。
-3. **S4.3 失败与回收。** 验证错误来源、切回旧端点、队满和池耗尽；再让一端不响应或提前退出。要求无错投或重复交付，超时后有界退出，正常停止读到 STOPPED。核对两端 watch、socket、会话槽、租约和子进程均已回收，重复启动无残留。
-4. **S4.4 两台受控 Linux 主机。** 本机通过后才显式启用隔离网地址，重跑双向、错误来源、超时及断开用例。记录双方提交、构建参数、地址、计数、退出码与日志；环境不足标为未测，不用回环或 CI 替代。
-5. **回归。** 将本机确定性用例及裁剪预期加入[验收脚本](../tests/acceptance.sh)，再跑本地与远端八格矩阵。跨机结果单列，性能对照单列；不将测试帧发布为产品协议。
-
-## S4 之后（待评审）
-
-| 迭代 | 先决条件 | 最小交付及验收 |
+| 项目 | 已核对的证据 | 限制 |
 |---|---|---|
-| S5 RDV | S4；先单独评审事务、候选边界、过期、授权与协议版本 | 先接入 15 内存夹具，再做隔离网络协调；测试迟到/重复、协调断开不破坏已有路径。业务包不经 RDV |
-| S6 认证与安全会话 | 先单独评审身份、信任来源、成熟安全库、握手和降级规则；需 S4 受控互通环境 | 区分协调授权与端到端认证；未认证不交付，换路保持安全状态，验证拒绝、过期与版本互通。对外开放前必须完成 |
-| S7 授权中转 | S2、S5、S6；先定独立 Relay 合同、配额、租期与撤销 | 只为授权会话转发，实测直连与中转互切、超额拒绝、到期释放和同安全配置吞吐 |
+| S4.1 | [编解码测试](../tests/process_frame_test.c)：双向相同的 24 B 网络序头，0–1200 B 载荷，共享关联和代数映射到不同本地标识 | 不兼容 S3 夹具；不是正式 Wire 或认证 |
+| S4.2–3 | [进程监督与回显](../tests/process_loopback.c)：正常场景每端 16 次请求及回显；无响应、提前 EOF、停滞分别检查退出状态、回收及描述符数量 | 本机 fork、管道同步，不是异机故障检测 |
+| P0 | [节点测试](../tests/process_node_test.c)：单 socket 多 Peer、独立预算、拒绝错投、背压和槽复用；[迁移](process_loopback.md)：双端 A → B → A，sid 稳定，拒绝提前 B、错误关联和旧代 A | 多 Peer 与迁移分场景验证，未测大规模并发或自动择路 |
+| S4.4 | **未测**，缺少获授权的两台隔离网 Linux 主机；[前置条件及记录要求](acceptance.md) | CI、B8、同机不同端口均不能替代 |
+
+## 后续优先级（按顺序，计划不算交付）
+
+1. **P0 本机回归**：保留上述帧、节点、进程、迁移、故障及裁剪断言；双机授权和独立运行入口具备后单列补验 S4.4。
+2. **P1 通用库数据面优先**：先抽出端点绑定、活动计划准入、RX 匹配、复制发布与租约回收；让测试夹具复用库逻辑，帧、管道和进程监督留在 tests。再做持续负载与多 Peer 对照，记录有效 PPS、吞吐、CPU、内存、丢包、P99 及复制次数。另接最小受控 RDV、候选交换与连通性结果；协调断开不得中断既有路径。
+3. **P2 生产前门槛**：分别评审身份与安全会话、授权中转和额度回收、换路安全状态、正式协议字节表及跨版本互通样本；未认证不交付，不降级，不部署公网服务。
+4. **P3 按需扩展**：IPv6、TCP、NAL、额外平台和高级缓冲接口分别立项；批量 I/O 与并行优化须有同配置测量依据。
 
 **平台分开验收。** 先保留 Linux POSIX 回环基线。每个目标单列前端、目标编译链接、模拟器运行、实机验证四级证据，不跳级声明支持。
 

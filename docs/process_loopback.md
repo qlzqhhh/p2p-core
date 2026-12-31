@@ -20,6 +20,13 @@
 
 `process_resolve` 在解码及来源校验后核对共享字段和当前活动路径快照，返回绑定内的本地标识指针；返回 NULL 时不交付。此测试只依赖 `codec` 开关，Standard/Full 默认运行，Tiny 或 `ENABLE_codec=0` 时记录 SKIP。测试代码不进库。
 
+## P0 节点：约束与简化
+
+- [节点](../tests/process_node.h)地址固定、单所有者，一次清零。最多 8 个 Peer 借用同一活动 socket；按关联线性查找，每个 Peer 占两个 DIRECT 路径槽，交替选用以作废旧计划。仅所有者显式配置，收包不会学习新地址。不是动态发现或并行多路径。
+- [移除](../tests/process_node.c)先发布 CLOSED，队满则保持原绑定；成功后末项填空，借用的 Peer 指针须重新查找。只保留一个已退役代数最大值，避免无限保存历史；所有新绑定都必须高于它，可能限制无关新 Peer。在用绑定只与自身代数比较。
+- 索引池为 2 DATA + 1 CONTROL。TX 每 Peer 独立扣尝试预算，扣后池空或发送失败也不退。RX 在读取前检查普通事件位与 DATA 租约，不足返回 AGAIN，不保证 UDP 不丢包。载荷复制进 Engine，帧元数据按事件 FIFO 下标另存；该耦合仅供夹具使用，不扩展公共事件结构。
+- [节点用例](../tests/process_node_test.c)与[双进程用例](../tests/process_loopback.c)分开。后者由父进程监督两个子进程；无响应、管道提前 EOF、子进程停滞分别检查预期退出或超时强制回收，最后核对 ECHILD 和父进程描述符数量。管道 EOF 不是 UDP 断连通知。
+
 ## 双进程迁移用例
 
 正常用例仍用单 socket。迁移用例的两个进程各自绑定回环端口 A，首次换路才绑定 B，仅活动 socket 注册读 watch。每次交换新端口后，两侧按预定的 77 → 78 → 79 更新同一关联，各自选路；双方完成本地标识断言后才开始该轮双向 UDP 请求和回显。管道只用于测试同步和断言，不协商选路，远端标识不参与本地绑定。
@@ -30,5 +37,5 @@ A → B → A 期间每端保持自己的 sid，换路只产生 PATH_CHANGED。�
 
 ```sh
 make BUILD_PROFILE=standard check
-cat work/process-frame/test.txt work/process-loopback/test.txt
+cat work/process-frame/test.txt work/process-node/test.txt work/process-loopback/test.txt
 ```

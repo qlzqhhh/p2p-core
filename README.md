@@ -1,6 +1,6 @@
 # P2P Core 0.1
 
-C99 可裁剪静态库。Linux 上可驱动 Engine 生命周期、等待和事件队列。启用 core 和 path 时，库内的会话适配器可将选路、恢复和关闭事件提交给 Engine。双路径 IPv4 UDP 收发与内存 RDV 只在测试中验证；S3 仍是同进程、非对称测试帧。**没有公开建连或发送接口，也没有可部署的认证、穿透或中转服务。**
+C99 可裁剪静态库。Linux 上可驱动 Engine 生命周期、等待和事件队列。启用 core 和 path 时，库内的会话适配器可将选路、恢复和关闭事件提交给 Engine。S4/P0 已在本机验证 IPv4 UDP 双进程双向回显、换路和单 socket 多 Peer 分流；[对称帧与节点](docs/process_loopback.md)仍在 tests 内，内存 RDV 独立。**没有公开建连或发送接口，也没有可部署的认证、穿透或中转服务。**
 
 - [实现状态与下一轮任务](docs/IMPLEMENTATION_STATUS.md) · [文档索引](docs/README.md) · [架构评审稿 v1.3](docs/ARCHITECTURE.md)
 - [原始备份 `backup/v0.1-original`](https://github.com/qlzqhhh/p2p-core/tree/backup/v0.1-original) · [提交 `2547b604aa23a1abd9d25c1e565c72f6d91915c9`](https://github.com/qlzqhhh/p2p-core/commit/2547b604aa23a1abd9d25c1e565c72f6d91915c9)
@@ -15,15 +15,18 @@ make modules BUILD_PROFILE=standard
 CC=gcc sh tests/acceptance.sh standard
 ```
 
-首次接手建议用 Standard：`make verify` 后，08、13–15、`session-engine` 和 `dual-loopback` 六组均应 PASS；默认 Tiny 只运行其中的 08。详见[构建开关及安装](docs/build_profiles.md)和[完整验收命令](docs/acceptance.md)。本轮本地矩阵 **8/8 通过**；S1、S2、[S3 远端 CI](https://github.com/qlzqhhh/p2p-core/actions/runs/52887445675) 均成功。下一步是 S4 受控双进程互通，尚未验证跨机通信。
+Standard 的 08、13–15、`session-engine`、`dual-loopback` 和 `process-{frame,node,loopback}` 九组均应 PASS；默认 Tiny 只运行其中的 08。见[构建开关](docs/build_profiles.md)与[验收命令](docs/acceptance.md)。增强验收矩阵 **8/8 通过**；远端 CI 已确认成功：[41afb5a · 52897756225](https://github.com/qlzqhhh/p2p-core/actions/runs/52897756225)、[5aa6182 · 52898986097](https://github.com/qlzqhhh/p2p-core/actions/runs/52898986097)。
+
+**S4.4 双机未测**：没有获授权的双机隔离环境。下一步 P1 先将通用数据面逻辑移入库内，不把测试帧变成产品协议。
 
 | 命令 | 用途 |
 |---|---|
 | `make` | 编译布局断言，归档选中源码到 `work/build/libp2p-core.a` |
-| `make check` 或 `make test` | 按依赖运行本机测试；查看 `work/phase*/test.txt`、`work/session-engine/test.txt`、`work/dual-loopback/test.txt` 和 `work/results/phase12/udp.txt` 的 PASS/SKIP |
+| `make check` 或 `make test` | 按依赖运行本机测试；查看 `work/phase*/test.txt`、`work/{session-engine,dual-loopback,process-*}/test.txt` 和 `work/results/phase12/udp.txt` 的 PASS/SKIP |
 | `make verify` | 另做 11 个目标的 Clang 前端检查、历史结果比对及构建/安装隔离检查；不做跨平台链接或运行 |
 | `make bench-packet-pool` | [05b 扫描与可选 FIFO 的成本对照](docs/packet_pool_benchmark.md) |
 | `make bench`、`make BUILD_PROFILE=standard bench-layers` | 独立 UDP 基准及[分层回环 B0–B6](docs/layer_benchmark.md)，需 Python 3；不属于验收门槛 |
+| `make BUILD_PROFILE=standard bench-process` | [B7/B8 短时请求回显](docs/process_benchmark.md)，需 GNU timeout；非持续吞吐或双机验收 |
 
 `work/` 是未纳入版本管理的生成目录。切换编译器或参数前先保存所需报告，再 `make clean`。
 
