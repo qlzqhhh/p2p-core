@@ -76,6 +76,8 @@ static void fifo_pressure(process_node *a, process_node *b)
     /* The last slot belongs to STOPPED. Neither a failed route change nor a
      * short read may consume the pending datagram or move the FIFO head. */
     LOOP_CHECK(process_node_route(b, association, 81, a->addr.port) == P2P_AGAIN);
+    LOOP_CHECK(process_node_remove(b, association) == P2P_AGAIN);
+    LOOP_CHECK(process_node_peer(b, association) == &b->peers[0] && !b->retired_epoch);
     LOOP_CHECK(p2p_poll(b->ctx, 0) == P2P_AGAIN);
     LOOP_CHECK(process_node_next(b, &e, &meta, NULL, &bytes) == P2P_SHORT_BUFFER && bytes == 1);
     LOOP_CHECK(p2p_poll(b->ctx, 0) == P2P_AGAIN && b->ctx->count == ENGINE_EVENTS - 1);
@@ -118,6 +120,156 @@ static void pool_pressure(process_node *a, process_node *b)
     idle(b);
 }
 
+static void closed(process_node *n, const active_data_plan *old)
+{
+    p2p_event_v1 e;
+    uint32_t bytes = 0;
+    LOOP_CHECK(process_node_next(n, &e, NULL, NULL, &bytes) == P2P_OK);
+    LOOP_CHECK(e.type == P2P_EV_CLOSED && e.status == P2P_OK && !bytes &&
+               e.session == old->sid && e.path == old->path.id);
+}
+
+static void capacity(void)
+{
+    active_data_plan old;
+    process_node hub = {0}, leaf = {0};
+    const uint64_t extra = association + MODEL_SESSIONS;
+    unsigned i;
+    LOOP_CHECK(process_node_start(&hub) == P2P_OK && process_node_start(&leaf) == P2P_OK);
+    for (i = 0; i < MODEL_SESSIONS; ++i) {
+        LOOP_CHECK(process_node_route(&hub, association + i, 1, leaf.addr.port) == P2P_OK);
+        control_peer(&hub, association + i, P2P_EV_CONNECTED);
+    }
+    LOOP_CHECK(process_node_route(&hub, extra, 2, leaf.addr.port) == P2P_LIMIT);
+    LOOP_CHECK(hub.count == MODEL_SESSIONS && !process_node_peer(&hub, extra) && !hub.ctx->count);
+    LOOP_CHECK(process_node_remove(&hub, extra) == P2P_NOT_FOUND);
+    /* A full table still supports replacement and reuse of the last slot. */
+    LOOP_CHECK(process_node_route(&hub, association, 2, leaf.addr.port) == P2P_OK);
+    control(&hub, P2P_EV_PATH_CHANGED);
+    old = process_node_peer(&hub, extra - 1)->plan;
+    LOOP_CHECK(process_node_remove(&hub, extra - 1) == P2P_OK);
+    LOOP_CHECK(process_node_route(&hub, extra, 2, leaf.addr.port) == P2P_OK);
+    LOOP_CHECK(hub.count == MODEL_SESSIONS && !process_node_peer(&hub, extra - 1));
+    for (i = 0; i < MODEL_SESSIONS - 1; ++i)
+        LOOP_CHECK(process_node_peer(&hub, association + i));
+    closed(&hub, &old);
+    control_peer(&hub, extra, P2P_EV_CONNECTED);
+    finish(&hub);
+    finish(&leaf);
+}
+
+static void remove_reuse(process_node *hub, process_node *a, process_node *b, uint64_t second)
+{
+    active_data_plan old = process_node_peer(hub, association)->plan;
+    process_peer *p = process_node_peer(hub, second);
+    p2p_sid live = p->plan.sid;
+    unsigned received = p->received, rejected = hub->rejected;
+    const uint8_t byte = 7;
+    /* Leave a genuine datagram queued until the same association and UDP
+     * endpoint are bound to a new session in the recycled model slot. */
+    LOOP_CHECK(process_node_send(a, association, PROCESS_REQUEST, 99, &byte, 1) == P2P_OK);
+    LOOP_CHECK(process_node_remove(hub, association) == P2P_OK);
+    closed(hub, &old);
+    LOOP_CHECK(hub->count == 1 && !process_node_peer(hub, association));
+    LOOP_CHECK(process_node_send(hub, association, PROCESS_REQUEST, 99, &byte, 1) == P2P_NOT_FOUND);
+    LOOP_CHECK(process_node_route(hub, association, 81, a->addr.port) == P2P_STATE);
+    LOOP_CHECK(process_node_peer(hub, second)->plan.sid == live);
+    LOOP_CHECK(process_node_send(hub, second, PROCESS_REQUEST, 99, &byte, 1) == P2P_OK);
+    receive_peer(b, second, PROCESS_REQUEST, 99, &byte, 1);
+    LOOP_CHECK(process_node_route(hub, association, 82, a->addr.port) == P2P_OK);
+    LOOP_CHECK(process_node_route(a, association, 82, hub->addr.port) == P2P_OK);
+    control(hub, P2P_EV_CONNECTED);
+    control(a, P2P_EV_PATH_CHANGED);
+    p = process_node_peer(hub, association);
+    LOOP_CHECK(p->plan.slot == old.slot && p->plan.sid != old.sid && !p->sent && !p->received);
+    LOOP_CHECK(model_plan_take(&hub->session.model, &old, 1) == P2P_STATE);
+    LOOP_CHECK(model_plan_refill(&hub->session.model, &old) == P2P_STATE);
+    LOOP_CHECK(p2p_poll(hub->ctx, 1000) == P2P_OK && !hub->ctx->count && hub->rejected == rejected + 1);
+    receive_peer(hub, second, PROCESS_RESPONSE, 99, &byte, 1);
+    LOOP_CHECK(!p->received && process_node_peer(hub, second)->received == received + 1);
+    LOOP_CHECK(process_node_send(a, association, PROCESS_REQUEST, 99, &byte, 1) == P2P_OK);
+    receive(hub, PROCESS_REQUEST, 99, &byte, 1);
+    receive(a, PROCESS_RESPONSE, 99, &byte, 1);
+    idle(hub);
+}
+
+static void multiplex(void)
+{
+    process_node hub = {0}, a = {0}, b = {0};
+    const uint64_t second = association + 1;
+    const uint8_t out[] = {0xa0, 0xb0}, in[] = {0xa1, 0xb1};
+    session_model *model = &hub.session.model;
+    process_peer *pa, *pb;
+    pal_socket socket;
+    p2p_t *engine;
+    unsigned i;
+
+    LOOP_CHECK(process_node_start(&hub) == P2P_OK);
+    LOOP_CHECK(process_node_start(&a) == P2P_OK && process_node_start(&b) == P2P_OK);
+    socket = hub.socket;
+    engine = hub.ctx;
+    connect_pair(&hub, &a, 80, P2P_EV_CONNECTED);
+    LOOP_CHECK(process_node_route(&hub, second, 20, b.addr.port) == P2P_OK);
+    LOOP_CHECK(process_node_route(&b, second, 20, hub.addr.port) == P2P_OK);
+    control_peer(&hub, second, P2P_EV_CONNECTED);
+    control_peer(&b, second, P2P_EV_CONNECTED);
+    pa = process_node_peer(&hub, association);
+    pb = process_node_peer(&hub, second);
+    LOOP_CHECK(hub.count == 2 && pa && pb && pa->allowed.port != pb->allowed.port);
+    LOOP_CHECK(pa->plan.sid != pb->plan.sid && pa->plan.path.id != pb->plan.path.id);
+
+    /* Same sequence in both directions on both routes; queue both requests
+     * before servicing the hub's sole read watch. */
+    LOOP_CHECK(process_node_send(&hub, association, PROCESS_REQUEST, 1, out, 1) == P2P_OK);
+    LOOP_CHECK(process_node_send(&b, second, PROCESS_REQUEST, 1, in + 1, 1) == P2P_OK);
+    LOOP_CHECK(process_node_send(&hub, second, PROCESS_REQUEST, 1, out + 1, 1) == P2P_OK);
+    LOOP_CHECK(process_node_send(&a, association, PROCESS_REQUEST, 1, in, 1) == P2P_OK);
+    receive_peer(&hub, second, PROCESS_REQUEST, 1, in + 1, 1);
+    receive(&a, PROCESS_REQUEST, 1, out, 1);
+    receive(&hub, PROCESS_REQUEST, 1, in, 1);
+    receive_peer(&b, second, PROCESS_REQUEST, 1, out + 1, 1);
+    receive(&hub, PROCESS_RESPONSE, 1, out, 1);
+    receive_peer(&b, second, PROCESS_RESPONSE, 1, in + 1, 1);
+    receive_peer(&hub, second, PROCESS_RESPONSE, 1, out + 1, 1);
+    receive(&a, PROCESS_RESPONSE, 1, in, 1);
+
+    /* Two sends used on each plan. Consume A's remaining credits locally
+     * rather than flooding the socket, then exercise both real send paths. */
+    for (i = 2; i < pa->plan.budget; ++i)
+        LOOP_CHECK(model_plan_take(model, &pa->plan, 1) == P2P_OK);
+    LOOP_CHECK(process_node_send(&hub, association, PROCESS_REQUEST, 2, out, 1) == P2P_AGAIN);
+    LOOP_CHECK(process_node_send(&hub, second, PROCESS_REQUEST, 2, out + 1, 1) == P2P_OK);
+    receive_peer(&b, second, PROCESS_REQUEST, 2, out + 1, 1);
+    receive_peer(&hub, second, PROCESS_RESPONSE, 2, out + 1, 1);
+    LOOP_CHECK(process_node_send(&hub, association, PROCESS_REQUEST, 2, out, 1) == P2P_AGAIN);
+    idle(&a);
+    LOOP_CHECK(model_plan_refill(model, &pa->plan) == P2P_OK);
+    LOOP_CHECK(process_node_send(&hub, association, PROCESS_REQUEST, 2, out, 1) == P2P_OK);
+    receive(&a, PROCESS_REQUEST, 2, out, 1);
+    receive(&hub, PROCESS_RESPONSE, 2, out, 1);
+    LOOP_CHECK(model->plans[pb->plan.slot].remaining == pb->plan.budget - 3);
+    LOOP_CHECK(pa->sent == 3 && pa->received == 3 && pb->sent == 3 && pb->received == 3);
+    LOOP_CHECK(hub.ctx == engine && hub.session.engine == engine && hub.socket == socket &&
+               hub.parked == PAL_INVALID_SOCKET && !hub.rejected && !a.rejected && !b.rejected);
+    /* Both a live but foreign association with its correct epoch and an
+     * unknown association from A's allowed socket must be rejected. */
+    for (i = 0; i < 2; ++i) {
+        uint64_t id = second + i;
+        LOOP_CHECK(process_node_route(&a, id, i ? 80 : 20, hub.addr.port) == P2P_OK);
+        control_peer(&a, id, P2P_EV_CONNECTED);
+        LOOP_CHECK(process_node_send(&a, id, PROCESS_REQUEST, 3, in, 1) == P2P_OK);
+        LOOP_CHECK(p2p_poll(hub.ctx, 1000) == P2P_OK && !hub.ctx->count && hub.rejected == i + 1);
+    }
+    LOOP_CHECK(pa->received == 3 && pb->received == 3 && hub.count == 2);
+    fifo_pressure(&a, &hub);
+    pool_pressure(&a, &hub);
+    remove_reuse(&hub, &a, &b, second);
+    LOOP_CHECK(hub.ctx == engine && hub.socket == socket && hub.count == 2);
+    finish(&hub);
+    finish(&a);
+    finish(&b);
+}
+
 int main(void)
 {
     process_node a = {0}, b = {0};
@@ -137,6 +289,9 @@ int main(void)
     LOOP_CHECK(old.path.generation != b.peers[0].plan.path.generation);
     LOOP_CHECK(process_node_send(&a, association, PROCESS_REQUEST, 0, data,
                                  sizeof data + 1) == P2P_TOO_LARGE);
+    LOOP_CHECK(process_node_send(&a, association, PROCESS_REQUEST, 0, NULL, 1) == P2P_INVALID);
+    LOOP_CHECK(process_node_send(&a, association, 0, 0, data, 1) == P2P_INVALID);
+    LOOP_CHECK(a.session.model.plans[old.slot].remaining == old.budget);
     LOOP_CHECK(process_node_send(&a, association, PROCESS_REQUEST, 0, NULL, 0) == P2P_OK);
     LOOP_CHECK(process_node_send(&b, association, PROCESS_REQUEST, 0, data, sizeof data) == P2P_OK);
     receive(&a, PROCESS_REQUEST, 0, data, sizeof data);
@@ -160,6 +315,10 @@ int main(void)
     pool_pressure(&a, &b);
     finish(&a);
     finish(&b);
+    capacity();
+    multiplex();
+    puts("PASS Process node: capacity, cross-peer rejection, pressured removal, slot reuse and recovery");
+    puts("PASS Process node: single-socket two-peer duplex and independent send budgets");
     puts("PASS Process node: independent loopback, symmetric DATA, stale route, FIFO wrap, source, switchback, backpressure, cleanup");
     return 0;
 }

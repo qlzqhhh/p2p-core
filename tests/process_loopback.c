@@ -7,8 +7,8 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
-enum scenario { NORMAL, SILENT, EARLY, STALLED };
-enum { ROUNDS = 16, FAULT_MS = 1500, WAIT_MS = 40,
+enum scenario { NORMAL, MIGRATE, SILENT, EARLY, STALLED };
+enum { ROUNDS = 16, FIRST_EPOCH = 77, FAULT_MS = 1500, WAIT_MS = 40,
        NO_RESPONSE = 41, PEER_EOF = 42, LEFT_EARLY = 43 };
 
 static int fd_count(void)
@@ -24,7 +24,7 @@ static int fd_count(void)
 }
 
 /* Each child writes one small atomic record before reading its counterpart.
- * Only the startup port and test assertions cross these control pipes. */
+ * Only ports and test assertions cross these synchronization pipes. */
 static void exchange(int out, int in, const void *mine, void *other, size_t size)
 {
     LOOP_CHECK(write(out, mine, size) == (ssize_t)size);
@@ -64,10 +64,68 @@ static int no_reply(process_node *n, unsigned side, int out, int in)
     return NO_RESPONSE;
 }
 
+/* Assertion barrier only. Neither endpoint uses remote handles to route. */
+static void selected(process_peer *peer, int out, int in)
+{
+    process_local other;
+    exchange(out, in, &peer->binding.local, &other, sizeof other);
+    LOOP_CHECK(other.sid != peer->plan.sid && other.path != peer->plan.path.id &&
+               other.generation != peer->plan.path.generation);
+}
+
+static void rejected(process_node *n, unsigned expected)
+{
+    LOOP_CHECK(p2p_poll(n->ctx, 1000) == P2P_OK && !n->ctx->count && n->rejected == expected);
+}
+
+static void migrate(process_node *n, unsigned step, unsigned side, int out, int in,
+                    process_local first, uint16_t remote_a)
+{
+    process_peer *peer = process_node_peer(n, association);
+    model_path old = peer->plan.path;
+    model_session current;
+    uint16_t port, local = n->addr.port;
+    /* Leave one genuine old-epoch request queued on each A. No poll until
+     * both endpoints have sent it and announced their next bound ports. */
+    if (step == 1)
+        LOOP_CHECK(process_node_send(n, association, PROCESS_REQUEST, 99, NULL, 0) == P2P_OK);
+    process_node_switch_socket(n);
+    exchange(out, in, &n->addr.port, &port, sizeof port);
+    LOOP_CHECK(n->addr.port != local && (port == remote_a) == (step == 2));
+    /* B is listening, but the second endpoint still selects A. Consume the
+     * early request before installing B, not after the selection barrier. */
+    if (step == 1 && side) {
+        rejected(n, 1);
+        LOOP_CHECK(peer->allowed.port == remote_a && peer->binding.generation == FIRST_EPOCH);
+    }
+    LOOP_CHECK(process_node_route(n, association, FIRST_EPOCH + step, port) == P2P_OK);
+    control(n, P2P_EV_PATH_CHANGED);
+    LOOP_CHECK(n->count == 1 && peer->plan.sid == first.sid &&
+               peer->plan.path.id != old.id && peer->plan.path.generation > old.generation);
+    LOOP_CHECK(model_snapshot(&n->session.model, first.sid, &current) == P2P_OK &&
+               current.state == P2P_CONNECTED && current.active.id == peer->plan.path.id &&
+               current.active.generation == peer->plan.path.generation &&
+               peer->allowed.port == port && peer->binding.generation == FIRST_EPOCH + step);
+    if (step == 2) {
+        LOOP_CHECK(peer->plan.path.id == first.path);
+        rejected(n, 2);
+    } else if (!side) {
+        LOOP_CHECK(process_node_send(n, association, PROCESS_REQUEST, 2, NULL, 0) == P2P_OK);
+        rejected(n, 1);
+    } else {
+        /* Right B source, epoch and next sequence; only the association is wrong. */
+        uint8_t buf[PROCESS_HEADER];
+        process_frame f = {association + 1, FIRST_EPOCH + step, 3, PROCESS_REQUEST, NULL, 0};
+        LOOP_CHECK(process_encode(buf, sizeof buf, &f) == sizeof buf);
+        LOOP_CHECK(pal_udp_send(NULL, n->socket, &peer->allowed, buf, sizeof buf) == P2P_OK);
+    }
+    selected(peer, out, in);
+}
+
 static int endpoint(enum scenario mode, unsigned side, int out, int in)
 {
     process_node n = {0};
-    process_local other;
+    process_local first;
     process_peer *peer;
     uint16_t port;
     uint8_t data[2][PROCESS_PAYLOAD];
@@ -93,12 +151,11 @@ static int endpoint(enum scenario mode, unsigned side, int out, int in)
     } else {
         exchange(out, in, &n.addr.port, &port, sizeof port);
     }
-    LOOP_CHECK(process_node_route(&n, association, 77, port) == P2P_OK);
+    LOOP_CHECK(process_node_route(&n, association, FIRST_EPOCH, port) == P2P_OK);
     control(&n, P2P_EV_CONNECTED);
     peer = process_node_peer(&n, association);
-    exchange(out, in, &peer->binding.local, &other, sizeof other);
-    LOOP_CHECK(other.sid != peer->plan.sid && other.path != peer->plan.path.id &&
-               other.generation != peer->plan.path.generation);
+    first = peer->binding.local;
+    selected(peer, out, in);
     if (mode == STALLED) {
         /* WUNTRACED proves both endpoints reached this point before the
          * supervisor starts its short timeout. A resumed child must fail. */
@@ -113,9 +170,12 @@ static int endpoint(enum scenario mode, unsigned side, int out, int in)
         return result;
     }
 
-    for (round = 0; round < ROUNDS; ++round) {
+    for (round = 0; round < (mode == MIGRATE ? 3 : ROUNDS); ++round) {
         uint32_t size = round == ROUNDS - 1 ? PROCESS_PAYLOAD : round * 31;
         uint32_t seq = 2 * round;
+        bool moved = mode == MIGRATE && round != 0;
+        if (mode == MIGRATE) ++size; /* Non-empty echoes on all three routes. */
+        if (moved) migrate(&n, round, side, out, in, first, port);
         for (i = 0; i < size; ++i) {
             data[0][i] = (uint8_t)(i + round);
             data[1][i] = (uint8_t)~data[0][i];
@@ -124,7 +184,8 @@ static int endpoint(enum scenario mode, unsigned side, int out, int in)
                                      data[side], size) == P2P_OK);
         receive(&n, PROCESS_REQUEST, seq + (1 - side), data[1 - side], size);
         receive(&n, PROCESS_RESPONSE, seq + side, data[side], size);
-        LOOP_CHECK(peer->sent == seq + 2 && peer->received == seq + 2 && !n.rejected);
+        LOOP_CHECK(peer->sent == seq + 2 + (moved ? 2 - side : 0) &&
+                   peer->received == seq + 2 && n.rejected == (moved ? round : 0));
     }
     process_node_stop(&n);
     control(&n, P2P_EV_STOPPED);
@@ -137,7 +198,7 @@ enum outcome { FAILED, COMPLETE, TIMED_OUT };
 static enum outcome supervise(enum scenario mode, pid_t children[2], uint64_t deadline)
 {
     static const int expected[][2] = {
-        {0, 0}, {NO_RESPONSE, 0}, {PEER_EOF, LEFT_EARLY}
+        {0, 0}, {0, 0}, {NO_RESPONSE, 0}, {PEER_EOF, LEFT_EARLY}
     };
     unsigned stopped = 0;
     while (children[0] || children[1]) {
@@ -226,10 +287,12 @@ cleanup:
 int main(void)
 {
     LOOP_CHECK(run(NORMAL));
+    LOOP_CHECK(run(MIGRATE));
     LOOP_CHECK(run(SILENT));
     LOOP_CHECK(run(EARLY));
     LOOP_CHECK(run(STALLED));
     printf("PASS Process loopback: %u requests + echoes per endpoint, distinct IDs, both exited 0 and reaped\n", ROUNDS);
+    puts("PASS Process migration: A -> B -> A, independent paths, stable sessions, bilateral echoes, early B / wrong association / stale A rejected");
     puts("PASS Process faults: no response, early EOF, supervisor timeout, exact statuses, ECHILD, stable fd count");
     return EXIT_SUCCESS;
 }

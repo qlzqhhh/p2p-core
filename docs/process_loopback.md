@@ -20,9 +20,15 @@
 
 `process_resolve` 在解码及来源校验后核对共享字段和当前活动路径快照，返回绑定内的本地标识指针；返回 NULL 时不交付。此测试只依赖 `codec` 开关，Standard/Full 默认运行，Tiny 或 `ENABLE_codec=0` 时记录 SKIP。测试代码不进库。
 
+## 双进程迁移用例
+
+正常用例仍用单 socket。迁移用例的两个进程各自绑定回环端口 A，首次换路才绑定 B，仅活动 socket 注册读 watch。每次交换新端口后，两侧按预定的 77 → 78 → 79 更新同一关联，各自选路；双方完成本地标识断言后才开始该轮双向 UDP 请求和回显。管道只用于测试同步和断言，不协商选路，远端标识不参与本地绑定。
+
+A → B → A 期间每端保持自己的 sid，换路只产生 PATH_CHANGED。首次离开 A 时双方各留一份旧代请求，切回原端口及路径后，来源仍匹配，但旧代请求必须被拒绝且不发布 DATA。
+
 在源码根目录运行：
 
 ```sh
 make BUILD_PROFILE=standard check
-cat work/process-frame/test.txt
+cat work/process-frame/test.txt work/process-loopback/test.txt
 ```

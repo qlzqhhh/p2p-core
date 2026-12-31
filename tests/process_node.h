@@ -27,9 +27,10 @@ typedef struct {
 typedef struct {
     p2p_t *ctx;
     session_engine session;
-    pal_socket socket;
-    pal_addr addr;
+    pal_socket socket, parked;
+    pal_addr addr, parked_addr;
     process_peer peers[MODEL_SESSIONS];
+    uint64_t retired_epoch; /* New associations must exceed all retired epochs. */
     unsigned count, rejected;
     process_meta meta[ENGINE_EVENTS]; /* Same FIFO indices as Engine DATA. */
     p2p_packet_pool_v1 pool;
@@ -40,8 +41,13 @@ typedef struct {
 /* Start consumes STARTED. Route publishes CONNECTED or PATH_CHANGED. Only
  * 127.0.0.1:port is permitted, and replacement requires a newer wire epoch. */
 p2p_rc process_node_start(process_node *n);
+/* Migration fixture only: lazily bind B, then alternate the sole read watch. */
+void process_node_switch_socket(process_node *n);
 p2p_rc process_node_route(process_node *n, uint64_t association, uint64_t generation,
                           uint16_t port);
+/* Removal publishes CLOSED before compacting peers; reacquire borrowed peer
+ * pointers after success. A full FIFO leaves the route intact. */
+p2p_rc process_node_remove(process_node *n, uint64_t association);
 process_peer *process_node_peer(process_node *n, uint64_t association);
 p2p_rc process_node_send(process_node *n, uint64_t association, uint8_t kind,
                          uint32_t sequence, const void *payload, uint32_t bytes);
