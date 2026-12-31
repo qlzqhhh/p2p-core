@@ -1,6 +1,6 @@
-# 实现状态与交接（至 S4/P0）
+# 实现状态与交接（至 P1 Tiny 预算及微基准）
 
-**本机验证已完成，S4.4 双机未测。** S1 把会话状态接入 Engine；S2/S3 是同进程双路径夹具；S4 另建对称测试帧，两个子进程各自持有节点，在 IPv4 回环上双向收发。P0 的多 Peer 分流和迁移也仅在 tests 中；内存 RDV 独立。不是完整 SDK。
+**本机验证已完成，S4.4 双机未测。** S1 把会话状态接入 Engine；S2/S3 是同进程双路径夹具；S4 另建对称测试帧，两个子进程各自持有节点，在 IPv4 回环上双向收发。P1 将多 Peer 表和 UDP 回环端点移入静态库，迁移编排及帧仍由 tests 提供；内存 RDV 独立。不是完整 SDK。
 
 原始备份：[标签 `backup/v0.1-original`](https://github.com/qlzqhhh/p2p-core/tree/backup/v0.1-original) 指向[提交 `2547b604aa23a1abd9d25c1e565c72f6d91915c9`](https://github.com/qlzqhhh/p2p-core/commit/2547b604aa23a1abd9d25c1e565c72f6d91915c9)。这是迭代前基线，不是本轮结果的提交号。设计依据为[架构 v1.3](ARCHITECTURE.md)，实际构建和调用以 [Makefile](../Makefile) 与 [include/p2p.h](../include/p2p.h) 为准。
 
@@ -19,7 +19,7 @@ CC=gcc sh tests/acceptance.sh standard
 ```
 
 1. Standard 下检查 `work/` 中 `phase08-loopback`、`phase13-session`、`phase14-plan`、`phase15-rdv`、`session-engine`、`dual-loopback`、`process-{frame,node,loopback}` 九组报告；按[模块依赖](build_profiles.md)核对 PASS/SKIP。
-2. **P1 先下沉通用库数据面。** 对照 [process_node.c](../tests/process_node.c) 分离通用收发与夹具逻辑，保持公共 ABI 不变。
+2. 核对 `work/results/phase12/udp_endpoint.txt` 及 `ar t work/build/libp2p-core.a`。关闭 codec 应保留端点与表，关闭 buffer 只保留两者中的表，关闭 data 两者均无。
 3. 改动后复跑[八格验收](acceptance.md)，另做同机同参数的池、分层及进程基准；清理前保存日志。
 
 ## 哪些代码已经存在
@@ -29,7 +29,7 @@ CC=gcc sh tests/acceptance.sh standard
 | 基础库 | [元数据](../core/metadata.c)、[Engine](../core/engine.c)、[poll 与事件](../core/engine_poll.c)、[POSIX UDP](../pal/socket/udp_posix.c)、[poll 就绪等待](../pal/poller/reactor_poll.c)、[定时器](../net/timer.c) | 自动创建业务连接、后台线程、跨线程唤醒、异步完成后端 |
 | Packet 与 05b | [View](../buffer/packet_view_internal.h)、[Ref、租约与池](../buffer/packet_ref_internal.h)、[实现](../buffer/packet_ref.c)。保留首空槽扫描，显式选用索引后 DATA/CONTROL 两个 FIFO 独立，初始化 O(N)，获取和归还 O(1) | 不是全局默认切换；无并发池、异步请求池或公开零复制接口 |
 | 08 受控双节点 | [夹具](../tests/loopback_fixture.c)接入两个 Engine 和本机 IPv4 UDP 端点；[测试](../tests/engine_loopback.c)覆盖截断、来源过滤、空包、池耗尽、背压与清理 | 夹具持有 socket，来源地址过滤不是身份认证；不是跨机 SDK |
-| 13 Session/Path | [内部声明](../internal/session_model.h)、[模型](../path/session_model.c)、[单测](../tests/session_model.c)。单所有者、一次清零，8 个会话共享 16 个路径槽；显式允许且模拟验证通过才可加入已检查路径。拒绝后仍待定，可关闭取消 | 单独使用模型时同步返回事件类型，由 S1 适配器负责投递；不做实际探测、自动择路或恢复超时 |
+| 13 Session/Path | [内部声明](../internal/session_model.h)、[模型](../path/session_model.c)、[单测](../tests/session_model.c)。单所有者、一次清零，Standard/Full 的 8 个会话共享 16 个路径槽，Tiny 启用时为 2/4；显式允许且模拟验证通过才可加入已检查路径。拒绝后仍待定，可关闭取消 | 单独使用模型时同步返回事件类型，由 S1 适配器负责投递；不做实际探测、自动择路或恢复超时 |
 | 14 Active Data Plan | [测试适配器](../tests/plan_fixture.h)在活动路径选定后绑定计划；[回环测试](../tests/plan_loopback.c)验证发送准入，B6 测其逐包开销 | 仅 TX，未做 RX 会话匹配；逻辑直连切中转仍使用同一对 socket，不是实际转发 |
 | 15 内存 RDV | [仅测试代码](../tests/rdv_loopback.c)：每次尝试只允许两个指定对象，各发布一次从本地 socket 读取的回环候选；双方发布后交换并用 UDP 回显。注入时间验证未就绪、拒绝、重复、超时与迟到 | RDV 本身没有发网络包，不依赖 13/14；没有服务端、登记协议、凭据验证或 NAT 穿透 |
 
@@ -39,7 +39,7 @@ CC=gcc sh tests/acceptance.sh standard
 |---|---|---|
 | S1 · 库内 | [适配器](../path/session_engine.c)由调用方提供固定存储，绑定单个 RUNNING Engine。选路、恢复、关闭先发布事件再提交模型；队满返回 AGAIN，状态、代数和输出不变。[单测](../tests/session_engine.c)覆盖重试、取消、停止与销毁 | 不增加公开 API。停止清槽并解绑，保留标识计数器，不逐个补 CLOSED；授权仍是本地模拟。见[提交合同](session_integration.md) |
 | S2 · 仅测试 | [双路径夹具](../tests/dual_fixture.h)持有两组独立回环 socket，Engine 借用本地端。切换保持 sid、更新代数和 watch token；迟到失败不破坏新路径。注入测试时钟验证失效后恢复或到期关闭 | DIRECT/RELAYED 是标签，没有中转服务器、网络探测或自动恢复策略 |
-| S3 · 仅测试 | [实现](../tests/dual_fixture.c)在 TX 核对活动路径、代数和许可端点，计划准入后扣尝试预算；RX 在读包前检查普通事件位和 DATA 槽，不足则 AGAIN，匹配后复制发布带本地 sid/path 的 DATA。[测试](../tests/dual_loopback.c)覆盖背压、旧代、错误来源、截断、换路和关闭 | 仅此夹具将计划与端点关联。队满重试不保证 UDP 无丢包；不是多会话路由或身份认证 |
+| S3 · 仅测试 | [实现](../tests/dual_fixture.c)在 TX 核对活动路径、代数和许可端点，计划准入后扣尝试预算；RX 在读包前检查普通事件位和 DATA 槽，不足则 AGAIN，匹配后复制发布带本地 sid/path 的 DATA。[测试](../tests/dual_loopback.c)覆盖背压、旧代、错误来源、截断、换路和关闭 | 此夹具独立于 P1 端点。队满重试不保证 UDP 无丢包；不是多会话路由或身份认证 |
 
 **S3 是非对称测试帧。** Engine → 模拟对端只发裸载荷；模拟对端 → Engine 额外前置 16 字节（本机序的两个 `uint64_t`：接收侧 sid、选路代数），有效载荷 0–1200 字节。标签用于区分切回同端点后的旧包，不提供防重放或跨机线格式。双方没有协商这些值。
 
@@ -51,16 +51,28 @@ CC=gcc sh tests/acceptance.sh standard
 
 - **公开符号。** [架构附录 A](ARCHITECTURE.md) 列 26 个基础函数；当前公共头只声明并实现 9 个：`p2p_abi_version`、`p2p_strerror`、`p2p_create`、`p2p_state`、`p2p_start`、`p2p_stop`、`p2p_poll`、`p2p_next_event_v1`、`p2p_destroy`。没有 `create_in`、能力查询、配置/绑定、唤醒、网络变更、会话控制、发送、路径查询或统计接口。枚举、结构和静态库中的内部符号不代表公开功能。
 - **版本。** 创建传编译期 `P2P_ABI_V1`（`0x00010000`）；[校验](../internal/abi.h)要求主版本非零且相同，库次版本不低于调用者要求。[测试](../tests/metadata.c)覆盖错误码和版本规则。该值不保证附录全部可用，更不是 RDV、Relay、Wire 或安全协议版本。未完成完整导出、跨版本二进制或协议互通验证。
-- **Engine。** [创建](../core/engine_resources.c)用一次固定大小的 `calloc`，不支持外部 arena；启动时首次推进还会为 waitset 和三张表另做四次分配，停止或销毁时释放。不能称为全程一次分配或无堆。按[内部常量](../internal/engine.h)，16 项复制 FIFO 每项最多 2048 字节，单载荷区即 32768 字节，另计头、状态和等待资源。普通发布最多占 15 项，为 STOPPED 留一项。16 个定时器槽，8 个监听槽；每轮最多处理 1 个到期任务及 8 个就绪通知。无等待依赖时合法 poll 返回 `P2P_UNSUPPORTED`。
-- **Packet。** [合同](packet_contract_v1.md)中的 View 在 32/64 位通常为 12/16 字节，Ref 固定 8 字节；均非公开 ABI 或线格式。池由调用方提供 slab、代数和占用表并串行使用；索引模式还需独立 `uint16_t` 数组，每槽 2 字节，不足则失败。05b 本机内部池结构从 40 增至 56 字节，两种模式都需重编。租约须在池重置或代数回绕前归还；不要把池内 token 当全局句柄。[回环夹具](../tests/loopback_fixture.h)每端 2 DATA + 1 CONTROL、步长 1232；这些和模型容量都不是各档位的产品内存承诺。
+**Tiny 编译期预算。** [统一容量](build_profiles.md#固定容量)在 Linux x86_64 上使 Tiny Engine 降至 10296 字节，启动固定堆 10416 字节；Standard/Full 保持 34264/34648 字节。相对原有统一容量的 Standard 预算，Tiny 启动固定堆少 24232 字节（约 69.9%），不含分配器开销、调用方 Packet Pool slab 或完整应用节点的全部存储。Arena 评估见下文，目前不实施。
+
+- **Engine。** [创建](../core/engine_resources.c)用一次固定大小的 `calloc`，销毁时一次 `free`；启动时等待后端另为 waitset 及其固定表分配存储，不是全程一次分配或无堆。按档位容量，Tiny 事件 FIFO 为 8 × 1200 字节，Standard/Full 为 16 × 2048 字节，均为 STOPPED 留一项。每轮最多处理 1 个到期任务及对应档位监听槽数的就绪通知。无等待依赖时合法 poll 返回 `P2P_UNSUPPORTED`。
+- **Packet。** [合同](packet_contract_v1.md)中的 View 在 32/64 位通常为 12/16 字节，Ref 固定 8 字节；均非公开 ABI 或线格式。池由调用方提供 slab、代数和占用表并串行使用；索引模式还需独立 `uint16_t` 数组，每槽 2 字节，不足则失败。05b 本机内部池结构从 40 增至 56 字节，两种模式都需重编。租约须在池重置或代数回绕前归还；不要把池内 token 当全局句柄。[回环夹具](../tests/loopback_fixture.h)每端 Tiny 1 DATA、Standard/Full 2 DATA，另留 1 CONTROL、步长 1232；这些和模型容量都不是各档位的产品内存承诺。
 
 ## 已测到哪里
 
-- [验收脚本](../tests/acceptance.sh)：Linux，GCC、Clang × tiny、standard、full、trimmed。增强验收矩阵 **8/8 通过**；远端 CI 已确认成功：[41afb5a · 52897756225](https://github.com/qlzqhhh/p2p-core/actions/runs/52897756225)、[5aa6182 · 52898986097](https://github.com/qlzqhhh/p2p-core/actions/runs/52898986097)。CI 不包含基准和双机测试。
-- [S4.5a 进程基准](process_benchmark.md)：同核单在途，18 轮核验 18 万对。1200 B 时 B7 同进程、B8 双进程中位数分别为 256089、144729 请求对/秒。含回显和调度，不能与单向 PPS 换算或推断满载性能。
+- [验收脚本](../tests/acceptance.sh)：Linux，GCC、Clang × tiny、standard、full、trimmed。本机验收矩阵 **8/8 通过**。已核实的远端 CI：[S4 b37f606 · 52902166537](https://github.com/qlzqhhh/p2p-core/actions/runs/52902166537)、[P1-A eeda121 · 52904181433](https://github.com/qlzqhhh/p2p-core/actions/runs/52904181433) 均成功，不代表后续端点改动已通过远端 CI。CI 不包含基准和双机测试。
+- P1 本机附加检查：两编译器分别连续切换 Standard 归档，核对 `peer_table.o` 和 `udp_endpoint.o` 的保留、裁剪与恢复；测试帧与节点均不入库。GCC Standard `make check` 通过 ASan + UBSan（启用泄漏检测）。这些附加检查不属于远端矩阵。
+- [P1 同条件复测](process_benchmark.md)：同核单在途，前后各 18 轮核验 18 万对。1200 B 时 B7 从 251450 降至 246625 对/秒，B8 从 137651 升至 143516 对/秒；两者 p99 均升高。B7 非自愿切换增多，不能据此认定改动的净成本。[窗口复测](window_benchmark.md) 16 组完成 2,072,678 对，峰值最高 128，无超时；不代表双机或慢 Peer 表现。
+- P1 Tiny 预算后重跑本机完整验收：GCC 11.4、Clang 15 × tiny/standard/full/trimmed 共 **8/8**；Tiny/Standard/Full 内存报告复测。GCC Standard ASan/UBSan/leak 验收及 11 项目标布局通过。远端 Actions 尚待本次提交后核对。
+- [Peer/计划组合微基准](p1_data_benchmark.md)：CPU 7、三轮、预热、1/2/4/8 Peer。Clang 15 中位数由 5.80 增至 6.71 ns/op，GCC 11 由 7.90 增至 8.63 ns/op。只代表 `peer_find + model_plan_refill + model_plan_take` 组合，不单独证明任何子步骤耗时，也不解释窗口吞吐变化。
+- **Arena 评估：暂缓。** Engine 当前为一次固定对象分配，等待后端只在启动阶段再分配资源，稳态没有逐包堆分配；Packet Pool slab 已由调用者提供。caller-owned Arena 不会缩减 Engine 内嵌数组，还需处理对齐、容量、创建回滚和兼容。当前未证明 Arena 可减少总存储或简化所有权；若 MCU 明确禁止 `calloc`，再评估独立的 `p2p_create_in(storage, bytes, out)`，目前不宣称无堆或 MCU 支持。
 - [11 个目标](../tests/verify.sh)仅以 `-ffreestanding -fsyntax-only` 检查 Packet 布局和元数据翻译单元，再比对[历史输出](../tests/results.txt)。不是 11 套库的编译链接、模拟器或实机收发。
 - [05b 同次对照](packet_pool_benchmark.md)：Linux x86_64、GCC 11.4、`-O2`，99.9% DATA 占用时扫描/FIFO 中位数为 450.56/13.49 ns 每次获取归还；空池为 11.70/13.45 ns。只测连续占用前缀，不读写包体。
 - 此前按[分层基准口径](layer_benchmark.md)重测：Linux x86_64、CPU 7、GCC 11.4、`-O2`，单线程 IPv4 回环、一个在途包，64–1200 字节，126 轮核验 378 万包。1200 字节时 B5/B6 接收中位数 544087/544710 PPS。两者范围重叠，不能推断提速。B6 仅比 B5 多 TX 计划检查与扣减，不计绑定、补充、S3 双路径 RX 或切换；不是饱和、跨机、安全会话或真实中转测量。
+
+## P1 数据面归属
+
+- [Peer 表](../data/peer_table.c)内嵌 session_engine，管理最多 8 个显式关联、来源、线端代数、活动计划、备用路径与收发计数。按关联线性查找，成功换路才替换记录。删除后末项填空，必须重查借用指针；新关联须超过全表退役代数高水位。
+- [端点](../data/udp_endpoint.c)负责 IPv4 回环绑定与 watch 切换、计划准入、池租约归还、来源和活动路径核验及复制发布 DATA。同步编解码回调只借用本次缓冲。切 socket 不自动改路由，接收不建表，来源过滤不是认证。
+- [测试节点](../tests/process_node.c)持有固定地址的表、池及活动和停放端点，决定切换和更新时机；先撤 watch 或销毁 waitset 再关闭。24 B 帧、FIFO 同槽元数据、端口交换、回显和进程监督不入库。无新增公开接口。
 
 ## S4/P0 验收范围
 
@@ -74,7 +86,7 @@ CC=gcc sh tests/acceptance.sh standard
 ## 后续优先级（按顺序，计划不算交付）
 
 1. **P0 本机回归**：保留上述帧、节点、进程、迁移、故障及裁剪断言；双机授权和独立运行入口具备后单列补验 S4.4。
-2. **P1 通用库数据面优先**：先抽出端点绑定、活动计划准入、RX 匹配、复制发布与租约回收；让测试夹具复用库逻辑，帧、管道和进程监督留在 tests。再做持续负载与多 Peer 对照，记录有效 PPS、吞吐、CPU、内存、丢包、P99 及复制次数。另接最小受控 RDV、候选交换与连通性结果；协调断开不得中断既有路径。
+2. **P1 下一步：资源和持续负载。** [session_engine_direct](../path/session_engine.c) 绑定计划时固定使用 `UINT16_MAX`；评估受控的每代预算参数、零值拒绝、独立耗尽、显式补充和换路旧计划失效，先保持内部接口。延长多 Peer 负载并测慢 Peer、公平性、持续 PPS、CPU、内存、丢包、P99 和复制次数；继续隔离端点发送、接收、事件排空与轮询调度成本。只在复现实测支持时改变表、批处理或队列结构。
 3. **P2 生产前门槛**：分别评审身份与安全会话、授权中转和额度回收、换路安全状态、正式协议字节表及跨版本互通样本；未认证不交付，不降级，不部署公网服务。
 4. **P3 按需扩展**：IPv6、TCP、NAL、额外平台和高级缓冲接口分别立项；批量 I/O 与并行优化须有同配置测量依据。
 

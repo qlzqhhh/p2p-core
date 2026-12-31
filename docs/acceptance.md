@@ -20,7 +20,9 @@ done
 
 核对每个任务末尾的 `PASS acceptance:`，并保留各格日志。Standard/Full 的 `work/session-engine/test.txt` 和 `work/dual-loopback/test.txt` 均应 PASS；后者必须同时包含 `endpoint TX plans:`、`session RX:`、`two PAL UDP round trips`、`stable sid,` 四项 PASS。Tiny 默认两组均 SKIP。裁剪 buffer 或 pal/socket 时前者仍 PASS，后者 SKIP；裁剪 core、path 或等待依赖时两者均 SKIP。脚本还检查跳过时没有残留的对应测试二进制。
 
-## 进程测试断言
+## 端点与进程测试断言
+
+脚本查 `work/results/phase12/udp_endpoint.txt`、端点测试可执行文件及归档中的 `udp_endpoint.o`。端点按 08 + path + data 启用；关 codec 或 rdv 仍 PASS，关闭 data 时 14 和双路径测试仍 PASS，但端点和进程节点 SKIP。`peer_table.o` 只需 core、path、data，可用 `ar t work/build/libp2p-core.a` 单独核对。
 
 脚本读取 `work/process-{frame,node,loopback}/test.txt`。frame 的成功行是 `process-frame: PASS`；node 和 loopback 必须分别匹配下述场景的完整 PASS 行，并将其打印到验收日志。PASS 时对应的 `work/build/test_process_*` 必须可执行，SKIP 时必须不存在；旧路径 `work/process-frame/test` 也不得残留。
 
@@ -28,7 +30,7 @@ done
 | --- | --- | --- |
 | Standard、Full；仅关 rdv 或 servers/stun | PASS | PASS |
 | Tiny 默认；Tiny 只加 path、rdv；Standard 关 codec | SKIP | SKIP |
-| Standard 单独关 path、buffer、core、pal/socket、timer、pal/clock、pal/poller 或 net | PASS | SKIP |
+| Standard 单独关 data、path、buffer、core、pal/socket、timer、pal/clock、pal/poller 或 net | PASS | SKIP |
 | Tiny 加 path、rdv、codec | PASS | PASS |
 
 - `Process node:` 单 socket 上两个 Peer 双向收发，发送预算独立；检查容量、跨 Peer 拒收、压力下移除、槽位复用与恢复。
@@ -46,4 +48,4 @@ done
 
 ## 独立基准
 
-`make bench`（UDP）、`make bench-packet-pool`、`make BUILD_PROFILE=standard bench-process` 和 `make BUILD_PROFILE=standard bench-layers` 均需单独执行，不参与 `check`、`verify` 或 CI 通过条件。UDP 和分层报告还需 Python 3。`make clean` 清理上述报告和二进制。
+`make bench`（UDP）、`make bench-packet-pool`、`make BUILD_PROFILE=standard bench-process`、`make BUILD_PROFILE=standard bench-window`、`make BUILD_PROFILE=standard bench-lookup` 和 `make BUILD_PROFILE=standard bench-layers` 均需单独执行，不参与 `check`、`verify` 或 CI 通过条件。`bench-lookup` 仅测 Peer 查找与计划补充/准入组合，不能代表 UDP 吞吐；见[数据面微基准](p1_data_benchmark.md)。UDP 和分层报告还需 Python 3。`make clean` 清理上述报告和二进制。

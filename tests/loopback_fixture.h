@@ -13,8 +13,10 @@
     exit(EXIT_FAILURE); \
 } } while (0)
 
-enum { LOOP_DATA = 2, LOOP_SLOTS = LOOP_DATA + 1, LOOP_MTU = 1200,
+enum { LOOP_DATA = PACKET_DATA_SLOTS, LOOP_SLOTS = PACKET_SLOTS, LOOP_MTU = 1200,
        LOOP_STRIDE = LOOP_MTU + 32 };
+
+typedef char loop_payload_fits_event[LOOP_MTU <= (int)ENGINE_PAYLOAD ? 1 : -1];
 
 typedef struct loop_node {
     p2p_t *ctx;

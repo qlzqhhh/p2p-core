@@ -86,7 +86,7 @@ case ${1-} in
         run check BUILD_PROFILE=full ENABLE_servers_stun=0
         loopbacks PASS PASS PASS PASS PASS PASS PASS
         run clean
-        for dir in build process-frame process-node process-loopback process-bench; do
+        for dir in build process-frame process-node process-loopback process-bench lookup-bench; do
             test ! -e "work/$dir"
         done
         # Change selections without cleaning to detect stale results/binaries.

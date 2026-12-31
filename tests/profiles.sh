@@ -24,6 +24,21 @@ check() {
     test "$(tr '\n' ' ' < members)" = "$expected "
     printf 'PASS %s: %s\n' "$*" "$expected"
 }
+# Lock the default budgets independently of the values used in the tests.
+for profile in tiny standard full; do
+    run size-report BUILD_PROFILE="$profile"
+    if test "$profile" = tiny; then
+        grep -Fq 'tiny=1 ordinary=7 timers=4 peers=2 sessions=2 paths=4' build.log
+        grep -Fq 'payload=1200 x 8 ' build.log
+        grep -Fq 'watches=2 ' build.log
+        grep -Fq 'DATA=1 CONTROL=1 ' build.log
+    else
+        grep -Fq 'tiny=0 ordinary=15 timers=16 peers=8 sessions=8 paths=16' build.log
+        grep -Fq 'payload=2048 x 16 ' build.log
+        grep -Fq 'watches=8 ' build.log
+        grep -Fq 'DATA=2 CONTROL=1 ' build.log
+    fi
+done
 # Derive only core members from source, independently of the built archive.
 export LC_ALL=C
 test -f core/metadata.c

@@ -79,7 +79,9 @@ static void fifo_pressure(process_node *a, process_node *b)
         const session_model *model = &b->table.session.model;
         uint64_t sid = model->last_sid, path = model->last_path, gen = model->last_generation;
         unsigned count = b->table.count;
-        LOOP_CHECK(process_node_route(b, association + MODEL_SESSIONS, 81, a->active.addr.port) == P2P_AGAIN);
+        /* A full peer table rejects new routes before event publication. */
+        LOOP_CHECK(process_node_route(b, association + MODEL_PEERS, 81, a->active.addr.port) ==
+                   (count == MODEL_PEERS ? P2P_LIMIT : P2P_AGAIN));
         LOOP_CHECK(process_node_route(b, association, 81, a->active.addr.port) == P2P_AGAIN);
         LOOP_CHECK(process_node_remove(b, association) == P2P_AGAIN);
         LOOP_CHECK(model->last_sid == sid && model->last_path == path && model->last_generation == gen);
@@ -116,7 +118,7 @@ static void pool_pressure(process_node *a, process_node *b)
     LOOP_CHECK(process_node_send(a, association, PROCESS_REQUEST, 90, data, 2) == P2P_OK);
     LOOP_CHECK(p2p_poll(b->ctx, 1000) == P2P_AGAIN && p2p_poll(b->ctx, 0) == P2P_AGAIN);
     LOOP_CHECK(!b->ctx->count && b->table.peers[0].received == received && b->rejected == rejected);
-    LOOP_CHECK(b->pool.fifo[P2P_PACKET_POOL_CONTROL].count == 1);
+    LOOP_CHECK(b->pool.fifo[P2P_PACKET_POOL_CONTROL].count == PACKET_CONTROL_SLOTS);
     /* One free lease suffices for both receive and the subsequent reply. */
     LOOP_CHECK(p2p_packet_pool_release(&b->pool, &held[--i]) == P2P_PACKET_POOL_OK);
     receive(b, PROCESS_REQUEST, 90, data, 2);
@@ -141,15 +143,15 @@ static void capacity(void)
 {
     active_data_plan old;
     process_node hub = {0}, leaf = {0};
-    const uint64_t extra = association + MODEL_SESSIONS;
+    const uint64_t extra = association + MODEL_PEERS;
     unsigned i;
     LOOP_CHECK(process_node_start(&hub) == P2P_OK && process_node_start(&leaf) == P2P_OK);
-    for (i = 0; i < MODEL_SESSIONS; ++i) {
+    for (i = 0; i < MODEL_PEERS; ++i) {
         LOOP_CHECK(process_node_route(&hub, association + i, 1, leaf.active.addr.port) == P2P_OK);
         control_peer(&hub, association + i, P2P_EV_CONNECTED);
     }
     LOOP_CHECK(process_node_route(&hub, extra, 2, leaf.active.addr.port) == P2P_LIMIT);
-    LOOP_CHECK(hub.table.count == MODEL_SESSIONS && !process_node_peer(&hub, extra) && !hub.ctx->count);
+    LOOP_CHECK(hub.table.count == MODEL_PEERS && !process_node_peer(&hub, extra) && !hub.ctx->count);
     LOOP_CHECK(process_node_remove(&hub, extra) == P2P_NOT_FOUND);
     /* A full table still supports replacement and reuse of the last slot. */
     LOOP_CHECK(process_node_route(&hub, association, 2, leaf.active.addr.port) == P2P_OK);
@@ -157,8 +159,8 @@ static void capacity(void)
     old = process_node_peer(&hub, extra - 1)->plan;
     LOOP_CHECK(process_node_remove(&hub, extra - 1) == P2P_OK);
     LOOP_CHECK(process_node_route(&hub, extra, 2, leaf.active.addr.port) == P2P_OK);
-    LOOP_CHECK(hub.table.count == MODEL_SESSIONS && !process_node_peer(&hub, extra - 1));
-    for (i = 0; i < MODEL_SESSIONS - 1; ++i)
+    LOOP_CHECK(hub.table.count == MODEL_PEERS && !process_node_peer(&hub, extra - 1));
+    for (i = 0; i < MODEL_PEERS - 1; ++i)
         LOOP_CHECK(process_node_peer(&hub, association + i));
     closed(&hub, &old);
     control_peer(&hub, extra, P2P_EV_CONNECTED);
@@ -263,6 +265,12 @@ static void multiplex(void)
      * unknown association from A's allowed socket must be rejected. */
     for (i = 0; i < 2; ++i) {
         uint64_t id = second + i;
+        /* Reuse the spare peer slot for the second negative case. */
+        if (i) {
+            active_data_plan old = process_node_peer(&a, second)->plan;
+            LOOP_CHECK(process_node_remove(&a, second) == P2P_OK);
+            closed(&a, &old);
+        }
         LOOP_CHECK(process_node_route(&a, id, i ? 80 : 20, hub.active.addr.port) == P2P_OK);
         control_peer(&a, id, P2P_EV_CONNECTED);
         LOOP_CHECK(process_node_send(&a, id, PROCESS_REQUEST, 3, in, 1) == P2P_OK);

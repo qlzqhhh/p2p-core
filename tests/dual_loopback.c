@@ -229,7 +229,7 @@ static void tx_plans(void)
     copy = b;
     LOOP_CHECK(dual_plan_send(&f, &copy, "x", 1) == P2P_AGAIN);
     LOOP_CHECK(m->plans[b.slot].remaining == 1);
-    LOOP_CHECK(tx->pool.fifo[P2P_PACKET_POOL_CONTROL].count == 1);
+    LOOP_CHECK(tx->pool.fifo[P2P_PACKET_POOL_CONTROL].count == PACKET_CONTROL_SLOTS);
     quiet_peers(&f);
     for (i = 0; i < LOOP_DATA; ++i)
         LOOP_CHECK(p2p_packet_pool_release(&tx->pool, &held[i]) == P2P_PACKET_POOL_OK);
@@ -303,7 +303,7 @@ static void rx_pressure(void)
     full[LOOP_MTU - 1] = 42;
     inject(a, a, f.sid, gen, full, LOOP_MTU);
     LOOP_CHECK(p2p_poll(f.ctx, 500) == P2P_AGAIN && !f.ctx->count);
-    LOOP_CHECK(pool->fifo[P2P_PACKET_POOL_CONTROL].count == 1);
+    LOOP_CHECK(pool->fifo[P2P_PACKET_POOL_CONTROL].count == PACKET_CONTROL_SLOTS);
     for (i = 0; i < LOOP_DATA; ++i)
         LOOP_CHECK(p2p_packet_pool_release(pool, &held[i]) == P2P_PACKET_POOL_OK);
     LOOP_CHECK(p2p_poll(f.ctx, 500) == P2P_OK);

@@ -17,6 +17,9 @@ else
 $(error Unknown BUILD_PROFILE '$(BUILD_PROFILE)'; choose tiny, standard, or full)
 endif
 
+# Keep library, tests and standalone benchmarks on the same private layout.
+override CPPFLAGS += -DP2P_BUILD_TINY=$(if $(filter tiny,$(BUILD_PROFILE)),1,0)
+
 # Per-module ENABLE_<name> overrides: 1 includes, 0 excludes. Slashes in
 # module names become underscores, e.g. ENABLE_servers_stun=0.
 SELECTED_MODULES := $(foreach m,$(MODULES),$(if $(filter 1,$(ENABLE_$(subst /,_,$(m)))),$(m),$(if $(filter 0,$(ENABLE_$(subst /,_,$(m)))),,$(if $(filter $(m),$(PROFILE_MODULES)),$(m)))))
@@ -58,9 +61,21 @@ work/build/packet_layout.o: tests/packet_layout.c Makefile | work/build work/tmp
 work/build/core/engine_poll.o: FORCE
 work/build/core/engine_poll.o work/build/test_engine_poll: private LOOP_FLAGS := -DP2P_ENGINE_WAIT=$(if $(TIMER_ENABLED),1,0)
 
-work/build/%.o: %.c Makefile | work/build work/tmp
+# Header dependencies alone do not notice profile switches (including A/B/A).
+PROFILE_STAMP := work/build/.profile-$(BUILD_PROFILE)
+$(PROFILE_STAMP): | work/build
+	rm -f work/build/.profile-*
+	touch $@
+
+work/build/%.o: %.c Makefile $(PROFILE_STAMP) | work/build work/tmp
 	@mkdir -p $(dir $@)
 	$(CC) -Iinclude $(LOOP_FLAGS) $(CPPFLAGS) $(CFLAGS) -std=c99 -Wall -Wextra -Werror -pedantic -MMD -MP -c $< -o $@
+
+# POSIX layout probe includes the private poller definitions, not the archive.
+.PHONY: size-report
+size-report: | work/build work/tmp
+	$(CC) -Iinclude -Ibuffer -Iinternal $(CPPFLAGS) $(CFLAGS) -DREPORT_PEER=$(if $(PEER_ENABLED),1,0) -std=c99 -Wall -Wextra -Werror -pedantic tests/size_report.c $(LDFLAGS) -o work/build/size_report
+	work/build/size_report
 
 # Removing a prerequisite does not invalidate an archive; ar also retains old members.
 work/build/libp2p-core.a: FORCE $(MODULE_OBJECTS) | work/build
@@ -272,21 +287,39 @@ endif
 
 PROCESS_ENABLED := $(and $(UDP_ENDPOINT_ENABLED),$(filter codec,$(SELECTED_MODULES)))
 PROCESS_BENCH_DIR := work/process-bench
-.PHONY: bench-process
+WINDOW_BENCH_DIR := work/window-bench
+PROCESS_BENCH_SRC := tests/process_node.c tests/process_frame.c data/peer_table.c data/udp_endpoint.c path/session_engine.c $(LOOP_BENCH_SRC)
+.PHONY: bench-process bench-window
 ifneq ($(PROCESS_ENABLED),)
-bench-process: tests/process_bench.c tests/process_node.c tests/process_frame.c data/peer_table.c data/udp_endpoint.c path/session_engine.c $(LOOP_BENCH_SRC)
-	@mkdir -p $(PROCESS_BENCH_DIR)
-	@rm -f $(PROCESS_BENCH_DIR)/report.txt $(PROCESS_BENCH_DIR)/report.tmp
-	TMPDIR=$(abspath $(PROCESS_BENCH_DIR)) $(CC) -Iinclude -Iinternal -Ibuffer -DP2P_ENGINE_WAIT=1 $(CPPFLAGS) -O2 $(CFLAGS) -std=c99 -Wall -Wextra -Werror -pedantic $^ $(LDFLAGS) -o $(PROCESS_BENCH_DIR)/process_bench
-	$(call run_bench,$(PROCESS_BENCH_DIR),timeout -k 2s 30s $(PROCESS_BENCH_DIR)/process_bench)
+bench-window: tests/window_bench.c $(PROCESS_BENCH_SRC)
+	@mkdir -p $(WINDOW_BENCH_DIR)
+	@rm -f $(WINDOW_BENCH_DIR)/report.txt $(WINDOW_BENCH_DIR)/report.tmp
+	TMPDIR=$(abspath $(WINDOW_BENCH_DIR)) $(CC) -Iinclude -Iinternal -Ibuffer -DP2P_ENGINE_WAIT=1 $(CPPFLAGS) -O2 $(CFLAGS) -std=c99 -Wall -Wextra -Werror -pedantic $^ $(LDFLAGS) -o $(WINDOW_BENCH_DIR)/window_bench
+	$(call run_bench,$(WINDOW_BENCH_DIR),timeout -k 2s 30s $(WINDOW_BENCH_DIR)/window_bench)
+ifneq ($(PEER_ENABLED),)
+bench-lookup: tests/peer_lookup_bench.c tests/bench_publish_stub.c data/peer_table.c path/session_engine.c path/session_model.c
+	@mkdir -p work/lookup-bench
+	$(CC) -Iinclude -Iinternal $(CPPFLAGS) -O2 $(CFLAGS) -std=c99 -Wall -Wextra -Werror -pedantic $^ -o work/lookup-bench/peer_lookup
+	timeout 15s work/lookup-bench/peer_lookup
+.PHONY: bench-lookup
+else
+bench-lookup:
+	$(call skip_bench,work/lookup-bench,peer_lookup)
+.PHONY: bench-lookup
+endif
 work/build/test_process_node: tests/process_node_test.c
 work/build/test_process_loopback: tests/process_loopback.c
 work/build/test_process_node work/build/test_process_loopback: tests/process_node.c tests/process_frame.c tests/process_checks.h tests/process_node.h tests/process_frame.h tests/loopback_fixture.h work/build/libp2p-core.a
 	$(CC) -Iinclude -Iinternal -Ibuffer $(CPPFLAGS) $(CFLAGS) -std=c99 -Wall -Wextra -Werror -pedantic $(filter %.c,$^) work/build/libp2p-core.a $(LDFLAGS) -o $@
 check test: work/build/test_process_node work/build/test_process_loopback
 else
+bench-window:
+	$(call skip_bench,$(WINDOW_BENCH_DIR),window_bench)
 bench-process:
 	$(call skip_bench,$(PROCESS_BENCH_DIR),process_bench)
+bench-lookup:
+	$(call skip_bench,work/lookup-bench,peer_lookup)
+.PHONY: bench-window bench-process bench-lookup
 endif
 
 CHECK_DIRS := work/process-node work/process-loopback work/process-frame work/dual-loopback work/session-engine work/phase15-rdv work/phase14-plan work/phase13-session work/phase08-loopback work/phase07-poll work/phase06-engine work/phase21-packet-view work/phase22-packet-ref work/phase23-packet-ref-boundary \
@@ -441,4 +474,4 @@ endif
 	@printf '%s\n' 'PASS install selected build artifacts only'
 
 clean:
-	rm -rf work/build work/results work/tmp $(POOL_BENCH_DIR) $(LAYER_DIR) $(PROCESS_BENCH_DIR) $(CHECK_DIRS) work/phase43-reliability $(UDP_DIR) $(METRICS_DIR) $(REPORT_DIR)
+	rm -rf work/build work/results work/tmp $(POOL_BENCH_DIR) $(LAYER_DIR) $(PROCESS_BENCH_DIR) $(WINDOW_BENCH_DIR) work/lookup-bench $(CHECK_DIRS) work/phase43-reliability $(UDP_DIR) $(METRICS_DIR) $(REPORT_DIR)

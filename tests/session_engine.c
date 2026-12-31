@@ -154,7 +154,7 @@ static void retry_transitions(void)
     CHECK(session_engine_authorize(&a, pending, true, true) == P2P_NOT_FOUND);
     CHECK(session_engine_close(&a, pending) == P2P_NOT_FOUND);
     CHECK(session_engine_select(&a, sid, &replacement) == P2P_NOT_FOUND);
-    for (i = 0; i < ENGINE_EVENTS - 1 - 7; ++i) expect(ctx, fill.type, 0, 0);
+    for (i = 7; i < ENGINE_EVENT_LIMIT; ++i) expect(ctx, fill.type, 0, 0);
     expect(ctx, P2P_EV_PATH_CHANGED, sid, relay.id);
     expect(ctx, P2P_EV_RECOVERING, sid, relay.id);
     expect(ctx, P2P_EV_PATH_CHANGED, sid, direct.id);

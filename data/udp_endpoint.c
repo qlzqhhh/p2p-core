@@ -144,7 +144,7 @@ p2p_rc udp_receive(const udp_endpoint *ep, peer_table *table, p2p_packet_pool_v1
     if (!running(ep, table)) return P2P_STATE;
     if (io->token != ep->addr.port || io->events != PAL_READ) return P2P_IO;
     /* Leave STOPPED its slot and the datagram in the socket under pressure. */
-    if (table->session.engine->count >= ENGINE_EVENTS - 1) return P2P_AGAIN;
+    if (table->session.engine->count >= ENGINE_EVENT_LIMIT) return P2P_AGAIN;
     rc = udp_checkout(pool, capacity, &lease, &buf);
     if (rc != P2P_OK) return rc;
     rc = pal_udp_recv(NULL, ep->socket, &src, buf, capacity, &bytes);

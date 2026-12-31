@@ -76,7 +76,7 @@ void process_node_switch_socket(process_node *n)
 
 p2p_rc process_node_start(process_node *n)
 {
-    const p2p_packet_pool_config_v1 config = {PROCESS_MAX_FRAME, PROCESS_DATA, 1, 0, 0};
+    const p2p_packet_pool_config_v1 config = {PROCESS_MAX_FRAME, PROCESS_DATA, PACKET_CONTROL_SLOTS, 0, 0};
     p2p_event_v1 e;
     uint32_t bytes = 0;
     p2p_rc rc;
@@ -130,5 +130,5 @@ void process_node_finish(process_node *n)
     close_sockets(n);
     n->table.count = 0;
     LOOP_CHECK(n->pool.fifo[P2P_PACKET_POOL_DATA].count == PROCESS_DATA);
-    LOOP_CHECK(n->pool.fifo[P2P_PACKET_POOL_CONTROL].count == 1);
+    LOOP_CHECK(n->pool.fifo[P2P_PACKET_POOL_CONTROL].count == PACKET_CONTROL_SLOTS);
 }

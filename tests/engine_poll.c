@@ -133,6 +133,30 @@ static p2p_rc ready(p2p_t *ctx, const pal_event *ev)
     return p2p_engine_publish(ctx, &e, NULL);
 }
 
+static void capacity(p2p_t *ctx)
+{
+    uint64_t ids[ENGINE_TIMERS], extra = 0;
+    int fds[ENGINE_WATCHES + 1][2];
+    unsigned i;
+    CHECK(ctx->timers.capacity == ENGINE_TIMERS);
+    for (i = 0; i < ENGINE_TIMERS; ++i)
+        CHECK(reactor_timer_add(&ctx->timers, UINT64_MAX, i, &ids[i]) == P2P_OK);
+    CHECK(reactor_timer_add(&ctx->timers, 0, 0, &extra) == P2P_LIMIT && !extra);
+    for (i = 0; i < ENGINE_TIMERS; ++i)
+        CHECK(reactor_timer_cancel(&ctx->timers, ids[i]) == P2P_OK);
+    for (i = 0; i <= ENGINE_WATCHES; ++i) {
+        CHECK(pipe(fds[i]) == 0);
+        CHECK(pal_watch_add(ctx->waitset, fds[i][0], PAL_READ, i + 1) ==
+              (i == ENGINE_WATCHES ? P2P_LIMIT : P2P_OK));
+    }
+    CHECK(pal_watch_del(ctx->waitset, fds[0][0]) == P2P_OK);
+    CHECK(pal_watch_add(ctx->waitset, fds[ENGINE_WATCHES][0], PAL_READ, 1) == P2P_OK);
+    for (i = 0; i <= ENGINE_WATCHES; ++i) {
+        if (i) CHECK(pal_watch_del(ctx->waitset, fds[i][0]) == P2P_OK);
+        CHECK(close(fds[i][0]) == 0 && close(fds[i][1]) == 0);
+    }
+}
+
 static void waits(p2p_t *ctx)
 {
     unsigned count = 0;
@@ -186,6 +210,7 @@ int main(void)
     CHECK(p2p_next_event_v1(b, &out, NULL, &n) == P2P_AGAIN);
     CHECK(p2p_poll(b, 0) == P2P_OK && b->waitset != a->waitset);
     expect(a, P2P_EV_STARTED, P2P_OK);
+    capacity(a);
     waits(a);
     fifo(a);
     p2p_destroy(a);

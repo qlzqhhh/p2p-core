@@ -1,10 +1,8 @@
 #ifndef P2P_INTERNAL_ENGINE_H
 #define P2P_INTERNAL_ENGINE_H
 
+#include "build_config.h"
 #include "timer.h"
-
-enum { ENGINE_EVENTS = 16, ENGINE_PAYLOAD = 2048, ENGINE_WATCHES = 8,
-       ENGINE_TIMERS = 16 };
 
 typedef struct {
     p2p_event_v1 header;

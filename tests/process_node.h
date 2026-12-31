@@ -5,7 +5,9 @@
 #include "udp_endpoint.h"
 #include "process_frame.h"
 
-enum { PROCESS_DATA = 2, PROCESS_SLOTS = PROCESS_DATA + 1 };
+enum { PROCESS_DATA = PACKET_DATA_SLOTS, PROCESS_SLOTS = PACKET_SLOTS };
+
+typedef char process_payload_fits_event[PROCESS_PAYLOAD <= (int)ENGINE_PAYLOAD ? 1 : -1];
 
 typedef data_peer process_peer;
 

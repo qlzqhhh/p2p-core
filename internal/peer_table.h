@@ -16,7 +16,7 @@ typedef struct {
  * owner's Engine. Discard entries on teardown, retaining the epoch floor. */
 typedef struct {
     session_engine session;
-    data_peer peers[MODEL_SESSIONS];
+    data_peer peers[MODEL_PEERS];
     uint64_t retired_epoch;
     unsigned count;
 } peer_table;

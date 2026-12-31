@@ -41,7 +41,7 @@ static void boundaries(loop_node *a, loop_node *b)
 
 static void exhaustion(loop_node *a, loop_node *b)
 {
-    p2p_packet_lease_v1 held[LOOP_DATA];
+    p2p_packet_lease_v1 held[LOOP_DATA], control[PACKET_CONTROL_SLOTS];
     unsigned i;
     for (i = 0; i < LOOP_DATA; ++i)
         LOOP_CHECK(p2p_packet_pool_acquire(&b->pool, P2P_PACKET_POOL_DATA,
@@ -50,6 +50,12 @@ static void exhaustion(loop_node *a, loop_node *b)
     LOOP_CHECK(loop_send(a, P2P_PACKET_POOL_DATA, "wait", 4) == P2P_OK);
     LOOP_CHECK(p2p_poll(b->ctx, 1000) == P2P_AGAIN);
     empty(b);
+    for (i = 0; i < PACKET_CONTROL_SLOTS; ++i)
+        LOOP_CHECK(p2p_packet_pool_acquire(&b->pool, P2P_PACKET_POOL_CONTROL,
+                                           &control[i]) == P2P_PACKET_POOL_OK);
+    LOOP_CHECK(loop_send(b, P2P_PACKET_POOL_CONTROL, "ctrl", 4) == P2P_AGAIN);
+    for (i = 0; i < PACKET_CONTROL_SLOTS; ++i)
+        LOOP_CHECK(p2p_packet_pool_release(&b->pool, &control[i]) == P2P_PACKET_POOL_OK);
     LOOP_CHECK(loop_send(b, P2P_PACKET_POOL_CONTROL, "ctrl", 4) == P2P_OK);
     LOOP_CHECK(p2p_poll(a->ctx, 1000) == P2P_OK);
     loop_expect(a, P2P_EV_DATA, "ctrl", 4);

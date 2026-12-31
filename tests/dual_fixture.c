@@ -96,7 +96,7 @@ static p2p_rc ready(p2p_t *ctx, const pal_event *io)
         if (io->events != PAL_READ) return P2P_IO;
         /* Single owner: reserve FIFO capacity and DATA before consuming UDP.
          * Level readiness retries the same datagram against live state. */
-        if (ctx->count >= ENGINE_EVENTS - 1) return P2P_AGAIN;
+        if (ctx->count >= ENGINE_EVENT_LIMIT) return P2P_AGAIN;
         result = p2p_packet_pool_acquire(pool, P2P_PACKET_POOL_DATA, &rx);
         if (result == P2P_PACKET_POOL_EXHAUSTED) return P2P_AGAIN;
         LOOP_CHECK(result == P2P_PACKET_POOL_OK);
@@ -137,7 +137,7 @@ void dual_start(dual_fixture *f)
     for (i = 0; i < 2; ++i) {
         dual_leg *l = &f->leg[i];
         loop_node *n = &l->local;
-        const p2p_packet_pool_config_v1 config = {LOOP_STRIDE, LOOP_DATA, 1, 16, 16};
+        const p2p_packet_pool_config_v1 config = {LOOP_STRIDE, LOOP_DATA, PACKET_CONTROL_SLOTS, 16, 16};
         n->ctx = f->ctx;
         n->peer = &l->peer;
         LOOP_CHECK(p2p_packet_pool_init_indexed(&n->pool, n->slab, &config,

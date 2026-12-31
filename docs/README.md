@@ -4,11 +4,13 @@
 
 ## 构建、验证与测量
 
-- [项目入口](../README.md) · [档位、裁剪与安装](build_profiles.md) · [本地验收与 CI 配置](acceptance.md)。增强验收矩阵 **8/8 通过**；远端 CI 已确认成功：[41afb5a · 52897756225](https://github.com/qlzqhhh/p2p-core/actions/runs/52897756225)、[5aa6182 · 52898986097](https://github.com/qlzqhhh/p2p-core/actions/runs/52898986097)。
-- [S4/P0 对称帧、多 Peer 与迁移](process_loopback.md)：仅本机测试；[S4.4 双机前置条件](acceptance.md)尚未满足。
+- [项目入口](../README.md) · [档位、裁剪与安装](build_profiles.md) · [本地验收与 CI 配置](acceptance.md)。本机验收矩阵 **8/8 通过**。已核实的远端 CI：[S4 b37f606 · 52902166537](https://github.com/qlzqhhh/p2p-core/actions/runs/52902166537)、[P1-A eeda121 · 52904181433](https://github.com/qlzqhhh/p2p-core/actions/runs/52904181433) 均成功，不代表后续端点改动已通过远端 CI。
+- [S4/P0 对称帧、多 Peer 与迁移](process_loopback.md)：库内端点和 Peer 表供测试节点复用，仅本机回环；[S4.4 双机前置条件](acceptance.md)尚未满足。
 - [Packet Pool 实测](packet_pool_benchmark.md)：05b 保留扫描，另提供按 DATA/CONTROL 分离的 FIFO；比较不同占用率下的获取和归还成本。
 - [分层实测](layer_benchmark.md)：本机回环 B0–B5，启用 path 时追加 B6 发送准入。与[计划回环](../tests/plan_loopback.c)、[内存 RDV](../tests/rdv_loopback.c) 一样，不能据此宣称完成端到端 SDK。
 - [S4 本机请求回显](process_benchmark.md)：B7 同进程双节点与 B8 双进程的请求对/秒、RTT 和调度实测。
+- [持续窗口](window_benchmark.md)：单线程、共享请求 socket、1–8 个 Peer，按完成对数检查公平性。
+- [Tiny 内存与 Peer/计划微基准](p1_data_benchmark.md)：固定预算实测及组合路径 ns/op；不外推端到端性能。Linux Tiny 启动固定堆 10416 B，Standard 34648 B，完整说明见实现状态及档位文档。
 - [布局断言](../tests/packet_layout.c) · [前端检查脚本](../tests/verify.sh) · [历史输出](../tests/results.txt)。11 个目标只验证前端，不等于目标机链接、运行或网络互通。
 
 ## 设计与实现的分界

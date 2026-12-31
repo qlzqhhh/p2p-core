@@ -20,7 +20,7 @@ p2p_rc p2p_engine_publish(p2p_t *ctx, const p2p_event_v1 *header,
         return P2P_INVALID;
     if (header->payload_bytes > ENGINE_PAYLOAD) return P2P_TOO_LARGE;
     if (ctx->state != P2P_RUNNING) return P2P_STATE;
-    if (ctx->count >= ENGINE_EVENTS - 1) return P2P_AGAIN;
+    if (ctx->count >= ENGINE_EVENT_LIMIT) return P2P_AGAIN;
     append(ctx, header, payload);
     return P2P_OK;
 }

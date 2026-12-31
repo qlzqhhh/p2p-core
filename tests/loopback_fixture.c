@@ -118,13 +118,13 @@ void loop_check_free(const loop_node *n)
 {
     unsigned i;
     LOOP_CHECK(n->pool.fifo[P2P_PACKET_POOL_DATA].count == LOOP_DATA);
-    LOOP_CHECK(n->pool.fifo[P2P_PACKET_POOL_CONTROL].count == 1);
+    LOOP_CHECK(n->pool.fifo[P2P_PACKET_POOL_CONTROL].count == PACKET_CONTROL_SLOTS);
     for (i = 0; i < LOOP_SLOTS; ++i) LOOP_CHECK(!n->used[i]);
 }
 
 void loop_start(loop_node *n, const loop_node *peer)
 {
-    const p2p_packet_pool_config_v1 config = {LOOP_STRIDE, LOOP_DATA, 1, 16, 16};
+    const p2p_packet_pool_config_v1 config = {LOOP_STRIDE, LOOP_DATA, PACKET_CONTROL_SLOTS, 16, 16};
     *n = (loop_node){0};
     n->peer = peer;
     LOOP_CHECK(p2p_packet_pool_init_indexed(&n->pool, n->slab, &config,

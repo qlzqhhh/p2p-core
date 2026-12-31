@@ -1,13 +1,12 @@
 #ifndef P2P_SESSION_MODEL_H
 #define P2P_SESSION_MODEL_H
 
+#include "build_config.h"
 #include "p2p.h"
 #include <stdbool.h>
 
 /* Single-owner, zero-initialized once per independent validation fixture.
  * No I/O, wire representation or Engine callbacks. */
-enum { MODEL_SESSIONS = 8, MODEL_PATHS = 16 };
-
 typedef struct {
     p2p_path_id id; /* stable for the lifetime of this path */
     uint64_t generation; /* changes when selected, including re-selection */

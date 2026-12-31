@@ -11,7 +11,7 @@
 |B0 Native|POSIX sendto / recvfrom。不同于原基准的 connected send / recv，避免拿内核已连接路径与未连接 PAL 直接比较。|
 |B1 PAL|pal_udp_send / pal_udp_recv，含地址转换及截断检查。|
 |B2 View|在 PAL 之上用栈 View，发送 put 并复制一次；接收直接写预留区，trim 后读 View。|
-|B3 Pool|用索引池租约与 Ref 替代栈 View 存储，发送走 loop_send，接收以 Ref 取得 View；两侧每包获取并归还。每端 2 DATA + 1 CONTROL。|
+|B3 Pool|用索引池租约与 Ref 替代栈 View 存储，发送走 loop_send，接收以 Ref 取得 View；两侧每包获取并归还。每端 2 DATA + 1 CONTROL（Tiny 为 1 + 1）。|
 |B4 Reactor|B3 加一次 pal_wait(0) 和可读 token 校验；单 socket，不测多路扩展性。|
 |B5 Engine|同 B3 发送；p2p_poll(0) 经 timer/wait、夹具回调、池接收、事件 FIFO 发布、p2p_next_event_v1 复制出队。无到期任务、无积压。不是公开端到端发送接口，也不含连接建立、鉴权、加密、重传、穿透或中继。|
 

@@ -21,7 +21,7 @@ p2p_rc peer_route(peer_table *t, uint64_t association, uint64_t generation,
     if (!t->session.engine || t->session.engine->state != P2P_RUNNING) return P2P_STATE;
     p = peer_find(t, association);
     if (generation <= (p ? p->generation : t->retired_epoch)) return P2P_STATE;
-    if (!p && t->count == MODEL_SESSIONS) return P2P_LIMIT;
+    if (!p && t->count >= MODEL_PEERS) return P2P_LIMIT;
     next = p ? *p : (data_peer){ .association = association,
                                 .allowed = { .family = P2P_IP4, .ip = {127, 0, 0, 1} } };
     rc = session_engine_direct(&t->session, &next.plan, &next.alternate, max_payload);
